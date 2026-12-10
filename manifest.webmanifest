@@ -1,0 +1,19 @@
+{
+  "name": "Clearline — accessible reading companion",
+  "short_name": "Clearline",
+  "description": "Read any school text with adjustable spacing, chunking, colour tint, a focus ruler and built-in read-aloud. Offline, no account, no cost.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f1ea",
+  "theme_color": "#2f5d50",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

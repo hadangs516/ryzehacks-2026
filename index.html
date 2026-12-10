@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Clearline — a reading companion that adapts to the reader</title>
+  <meta name="description" content="Paste any school text and read it with adjustable spacing, chunking, colour overlay, a focus ruler and built-in read-aloud. Runs offline, no account, no cost." />
+  <meta name="theme-color" content="#f7f3e8" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <a class="skip-link" href="#reader">Skip to the reading view</a>
+
+  <header class="site-header">
+    <p class="wordmark">Clearline</p>
+    <p class="tagline">A reading companion that adapts to the reader</p>
+    <p class="status-note" role="note">Hackathon scaffold — reading controls work, read-aloud and chunking are being built.</p>
+  </header>
+
+  <main class="layout">
+    <section class="panel panel--input" aria-labelledby="input-title">
+      <h1 id="input-title" class="panel__title">Your text</h1>
+      <p class="panel__hint">Paste a passage, a worksheet question or a notice. Nothing is uploaded — the text stays in this browser.</p>
+      <label class="field">
+        <span class="field__label">Paste text</span>
+        <textarea id="source-text" class="field__input" rows="10" spellcheck="false"
+          placeholder="Paste the text you need to read…"></textarea>
+      </label>
+      <div class="panel__actions">
+        <button type="button" id="load-sample" class="button">Load sample passage</button>
+        <button type="button" id="render-text" class="button button--primary">Read it</button>
+      </div>
+    </section>
+
+    <section class="panel panel--controls" aria-labelledby="controls-title">
+      <h2 id="controls-title" class="panel__title">Reading controls</h2>
+
+      <div class="control">
+        <label class="control__label" for="font-size">Font size <output id="font-size-out">20</output> px</label>
+        <input type="range" id="font-size" min="14" max="34" step="1" value="20" data-setting="fontSize" />
+      </div>
+
+      <div class="control">
+        <label class="control__label" for="letter-spacing">Letter spacing <output id="letter-spacing-out">0.01</output> em</label>
+        <input type="range" id="letter-spacing" min="0" max="0.2" step="0.01" value="0.01" data-setting="letterSpacing" />
+      </div>
+
+      <div class="control">
+        <label class="control__label" for="word-spacing">Word spacing <output id="word-spacing-out">0.05</output> em</label>
+        <input type="range" id="word-spacing" min="0" max="0.6" step="0.01" value="0.05" data-setting="wordSpacing" />
+      </div>
+
+      <div class="control">
+        <label class="control__label" for="line-height">Line height <output id="line-height-out">1.9</output></label>
+        <input type="range" id="line-height" min="1.2" max="2.6" step="0.05" value="1.9" data-setting="lineHeight" />
+      </div>
+
+      <div class="control">
+        <label class="control__label" for="line-width">Line width <output id="line-width-out">38</output> rem</label>
+        <input type="range" id="line-width" min="22" max="70" step="1" value="38" data-setting="lineWidth" />
+      </div>
+
+      <div class="control">
+        <label class="control__label" for="overlay-tint">Background tint</label>
+        <select id="overlay-tint" data-setting="tint">
+          <option value="none">None (paper white)</option>
+          <option value="cream" selected>Cream</option>
+          <option value="peach">Peach</option>
+          <option value="mint">Mint</option>
+          <option value="lilac">Lilac</option>
+          <option value="slate">Slate (low glare dark)</option>
+        </select>
+      </div>
+
+      <div class="control control--switch">
+        <input type="checkbox" id="focus-ruler" data-setting="focusRuler" />
+        <label class="control__label" for="focus-ruler">Focus ruler (dim everything but the line being read)</label>
+      </div>
+
+      <fieldset class="control control--group">
+        <legend class="control__label">Read aloud</legend>
+        <button type="button" id="speak" class="button" disabled aria-describedby="speak-note">Start reading</button>
+        <p id="speak-note" class="panel__hint">Built in the next build step: browser speech synthesis with sentence highlighting, no API key.</p>
+      </fieldset>
+
+      <button type="button" id="reset-settings" class="button button--quiet">Reset controls</button>
+    </section>
+
+    <section class="panel panel--reader" aria-labelledby="reader-title">
+      <h2 id="reader-title" class="panel__title">Reading view</h2>
+      <article id="reader" class="reader" tabindex="0" aria-live="polite">
+        <p class="reader__empty">Paste text on the left and press <strong>Read it</strong>.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>Text stays on this device. No account, no tracking, no paid API.</p>
+  </footer>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
