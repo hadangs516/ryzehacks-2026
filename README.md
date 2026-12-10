@@ -1,7 +1,7 @@
 # Clearline — a reading companion that adapts to the reader
 
 **Ryze Hacks 2026 · Theme: Accessible Education · Solo entry (한지유 / @hadangs516)**
-Ryze Submission ID: **RYZE-5KFVS8**
+Ryze Submission ID: **RYZE-5KFVS8** · Live demo: https://hadangs516.github.io/ryzehacks-2026/
 
 > Status: **scaffold**. The project is being built during the hackathon window
 > (Dec 10 – Dec 17, 2026). Features listed under "Planned" are not implemented yet.
