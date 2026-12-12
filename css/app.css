@@ -409,6 +409,7 @@ body[data-focus-view="on"] .reader { max-height: none; }
   border: 1px solid var(--line);
   outline-offset: 3px;
   max-width: var(--reader-line-width);
+  margin-inline: auto;
 }
 
 .reader:focus-visible { outline: 3px solid var(--focus); }
@@ -485,9 +486,12 @@ body[data-bold-first="2"] .reader b.bl { font-weight: 800; }
   transition: opacity 120ms ease-out, top 90ms linear, height 90ms linear;
 }
 
-.reader[data-ruler="on"] .sent { opacity: 0.3; }
+.reader[data-ruler="on"] .sent { opacity: 0.42; }
 .reader[data-ruler="on"] .sent.is-ruler { opacity: 1; }
 .reader[data-ruler="on"] .ruler-band { opacity: 1; }
+
+/* In high contrast the dimmed text must stay legible, or the mode contradicts itself. */
+body[data-contrast="high"] .reader[data-ruler="on"] .sent { opacity: 0.62; }
 
 /* ---------- tints ---------- */
 
@@ -500,7 +504,13 @@ body[data-tint="slate"] { --reader-bg: #22262b; --reader-ink: #eceff3; --hl: rgb
 body[data-tint="none"]  { --reader-bg: #ffffff; --reader-ink: #16140f; }
 
 /* high contrast wins over the tint */
-body[data-contrast="high"] { --reader-bg: #ffffff !important; --reader-ink: #000000 !important; --line: #6b6b6b; }
+body[data-contrast="high"] {
+  --reader-bg: #ffffff !important;
+  --reader-ink: #000000 !important;
+  --line: #6b6b6b;
+  --band: rgba(0, 0, 0, 0.07);
+  --band-edge: rgba(0, 0, 0, 0.55);
+}
 body[data-contrast="high"] .reader { border-width: 2px; }
 body[data-contrast="high"] .reader .sent.is-speaking { background: #ffe066; box-shadow: none; color: #000; }
 body[data-contrast="high"] .reader .word.is-word,
@@ -576,7 +586,13 @@ kbd {
   body[data-tint="lilac"]  { --reader-bg: #1e1b24; --reader-ink: #e9e5f2; }
   body[data-tint="blue"]   { --reader-bg: #161e29; --reader-ink: #e2e9f4; }
   body[data-tint="none"]   { --reader-bg: #101113; --reader-ink: #eceff3; }
-  body[data-contrast="high"] { --reader-bg: #000000 !important; --reader-ink: #ffffff !important; --line: #8a8a8a; }
+  body[data-contrast="high"] {
+    --reader-bg: #000000 !important;
+    --reader-ink: #ffffff !important;
+    --line: #8a8a8a;
+    --band: rgba(255, 255, 255, 0.1);
+    --band-edge: rgba(255, 255, 255, 0.6);
+  }
   body[data-contrast="high"] .reader .sent.is-speaking { background: #4a3c00; color: #fff; }
   body[data-contrast="high"] .reader .word.is-word,
   body[data-contrast="high"] .reader .chunk.is-chunk { background: #6b5600; }

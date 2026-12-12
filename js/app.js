@@ -245,6 +245,9 @@ function render(raw, { preserve = false } = {}) {
       const p = document.createElement("p");
       p.className = "para";
       for (const sentence of paragraph.sentences) {
+        // Sentences are trimmed when split, so the space that separated them in
+        // the source has to be put back between the spans.
+        if (p.childNodes.length) p.append(document.createTextNode(" "));
         p.append(buildSentence(sentence));
       }
       fragment.append(p);

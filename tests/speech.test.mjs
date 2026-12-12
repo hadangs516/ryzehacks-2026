@@ -29,6 +29,7 @@ class FakeSynth {
     this.cancelCount = 0;
     this.pauseCount = 0;
     this.resumeCount = 0;
+    this.autoStart = true;
   }
   getVoices() {
     return this.voices;
@@ -36,7 +37,7 @@ class FakeSynth {
   speak(utterance) {
     this.history.push(utterance);
     this.current = utterance;
-    if (utterance.onstart) utterance.onstart();
+    if (this.autoStart && utterance.onstart) utterance.onstart();
   }
   cancel() {
     this.cancelCount += 1;
@@ -258,4 +259,49 @@ test("jump speaks when reading and only moves when idle", () => {
   speech.play();
   synth.end(); // last sentence ends → finish
   assert.equal(speech.status, "idle");
+});
+
+test("the interface reads as speaking before the engine starts a sample", () => {
+  const synth = new FakeSynth(VOICES);
+  synth.autoStart = false; // a slow (or silent) engine
+  const speech = createSpeech({ synth, Utterance: FakeUtterance });
+  speech.load(SENTENCES);
+  speech.play();
+  assert.equal(speech.status, "speaking");
+  assert.equal(speech.index, 0);
+});
+
+test("without boundary events the word highlight falls back to elapsed time", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const synth = new FakeSynth(VOICES);
+  const speech = createSpeech({ synth, Utterance: FakeUtterance });
+  const words = [];
+  speech.on("word", (index, charIndex) => words.push([index, charIndex]));
+  speech.load([{ index: 0, text: "Reading is not one skill at all.", lang: "en" }]);
+  speech.play();
+
+  t.mock.timers.tick(700); // the grace period for a real boundary event
+  assert.equal(words.length, 0);
+  t.mock.timers.tick(600);
+  assert.ok(words.length > 0, "the fallback should have started reporting words");
+  assert.ok(words.every(([index]) => index === 0));
+  assert.ok(words.some(([, char]) => char > 0));
+
+  speech.stop();
+  const count = words.length;
+  t.mock.timers.tick(2000);
+  assert.equal(words.length, count, "stopping clears the fallback timer");
+});
+
+test("a real boundary event wins and stops the estimate", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const synth = new FakeSynth(VOICES);
+  const speech = createSpeech({ synth, Utterance: FakeUtterance });
+  const words = [];
+  speech.on("word", (index, charIndex) => words.push([index, charIndex]));
+  speech.load(SENTENCES);
+  speech.play();
+  synth.boundary(9, 4);
+  t.mock.timers.tick(3000);
+  assert.deepEqual(words, [[0, 9]]);
 });

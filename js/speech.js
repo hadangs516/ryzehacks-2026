@@ -49,6 +49,42 @@ export function createSpeech({
     generation: 0,
   };
 
+  // Some voices never fire `boundary` events (Google voices on Windows, for
+  // one). Without them a reader gets audio but no word to follow, so after a
+  // short wait we estimate the word from elapsed time — a fallback karaoke
+  // cursor that stops as soon as real boundaries arrive.
+  const fallback = { delay: 0, timer: 0, startAt: 0 };
+
+  function stopFallback() {
+    if (fallback.delay) clearTimeout(fallback.delay);
+    if (fallback.timer) clearInterval(fallback.timer);
+    fallback.delay = 0;
+    fallback.timer = 0;
+  }
+
+  function startFallback(index, sentence, lang) {
+    stopFallback();
+    const text = String(sentence.text || "");
+    if (!text.length) return;
+    const charsPerSecond = (lang === "ko" ? 7 : 14) * (state.rate || 1);
+    const duration = Math.max(500, (text.length / charsPerSecond) * 1000);
+    const tick = () => {
+      const ratio = Math.min(0.98, (Date.now() - fallback.startAt) / duration);
+      emit("word", index, Math.floor(ratio * text.length), 0);
+      if (ratio >= 0.98) stopFallback();
+    };
+    fallback.startAt = Date.now();
+    fallback.timer = setInterval(tick, 90);
+  }
+
+  function scheduleFallback(index, sentence, lang) {
+    stopFallback();
+    fallback.delay = setTimeout(() => {
+      fallback.delay = 0;
+      startFallback(index, sentence, lang);
+    }, 700);
+  }
+
   const emit = (type, ...args) => {
     for (const handler of listeners[type]) handler(...args);
   };
@@ -92,6 +128,7 @@ export function createSpeech({
   }
 
   function finish() {
+    stopFallback();
     state.index = Math.max(0, state.sentences.length - 1);
     setStatus("idle");
     emit("sentence", -1);
@@ -101,11 +138,15 @@ export function createSpeech({
   function speakAt(index) {
     const sentence = state.sentences[index];
     if (!sentence || !synth || !Utterance) return;
-    if (state.index !== index) emit("sentence", index);
-    state.index = index;
 
     state.generation += 1;
     const generation = state.generation;
+    // The UI shows "reading" from the moment we ask, not from whenever the
+    // engine gets round to the first sample.
+    setStatus("speaking");
+    stopFallback();
+    emit("sentence", index);
+    state.index = index;
     synth.cancel();
 
     const utterance = new Utterance(sentence.text);
@@ -120,9 +161,11 @@ export function createSpeech({
       if (generation !== state.generation) return;
       setStatus("speaking");
       emit("sentence", index);
+      scheduleFallback(index, sentence, lang);
     };
     utterance.onend = () => {
       if (generation !== state.generation) return;
+      stopFallback();
       if (index + 1 < state.sentences.length) speakAt(index + 1);
       else finish();
     };
@@ -131,11 +174,13 @@ export function createSpeech({
       const reason = event && event.error;
       if (reason === "canceled" || reason === "interrupted") return;
       // A real failure: stop cleanly instead of pretending to read.
+      stopFallback();
       setStatus("idle");
     };
     utterance.onboundary = (event) => {
       if (generation !== state.generation) return;
       if (typeof event.charIndex === "number") {
+        stopFallback(); // real boundaries are better than the estimate
         emit("word", index, event.charIndex, event.charLength || 0);
       }
     };
@@ -180,6 +225,8 @@ export function createSpeech({
       if (state.status === "paused" && synth) {
         synth.resume();
         setStatus("speaking");
+        const sentence = state.sentences[state.index];
+        if (sentence) scheduleFallback(state.index, sentence, languageOf(sentence));
         return api;
       }
       speakAt(state.index < 0 ? 0 : state.index);
@@ -189,6 +236,7 @@ export function createSpeech({
     pause() {
       if (state.status === "speaking" && synth) {
         synth.pause();
+        stopFallback();
         setStatus("paused");
       }
       return api;
@@ -201,6 +249,7 @@ export function createSpeech({
 
     stop() {
       state.generation += 1;
+      stopFallback();
       if (synth) synth.cancel();
       if (state.status !== "idle") setStatus("idle");
       emit("sentence", -1);
