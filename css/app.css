@@ -512,9 +512,13 @@ body[data-contrast="high"] {
   --band-edge: rgba(0, 0, 0, 0.55);
 }
 body[data-contrast="high"] .reader { border-width: 2px; }
-body[data-contrast="high"] .reader .sent.is-speaking { background: #ffe066; box-shadow: none; color: #000; }
-body[data-contrast="high"] .reader .word.is-word,
-body[data-contrast="high"] .reader .chunk.is-chunk { background: #ffd43b; }
+body[data-contrast="high"] .reader .sent.is-speaking {
+  background: #fff4bf;
+  box-shadow: none;
+  color: #000;
+}
+body[data-contrast="high"] .reader .word.is-word { background: #ffd43b; }
+body[data-contrast="high"] .reader .chunk.is-chunk { background: transparent; }
 
 .swatch__chip[data-tint-chip="cream"] { background: #fbf8f1; }
 .swatch__chip[data-tint-chip="peach"] { background: #fdf1e7; }
@@ -593,9 +597,9 @@ kbd {
     --band: rgba(255, 255, 255, 0.1);
     --band-edge: rgba(255, 255, 255, 0.6);
   }
-  body[data-contrast="high"] .reader .sent.is-speaking { background: #4a3c00; color: #fff; }
-  body[data-contrast="high"] .reader .word.is-word,
-  body[data-contrast="high"] .reader .chunk.is-chunk { background: #6b5600; }
+  body[data-contrast="high"] .reader .sent.is-speaking { background: #3a3300; color: #fff; }
+  body[data-contrast="high"] .reader .word.is-word { background: #6b5600; }
+  body[data-contrast="high"] .reader .chunk.is-chunk { background: transparent; }
 }
 
 /* ---------- motion ---------- */

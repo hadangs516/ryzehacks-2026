@@ -166,6 +166,7 @@ for (const preset of PRESETS) {
   chip.type = "button";
   chip.className = "chip";
   chip.textContent = preset.label;
+  chip.dataset.preset = preset.id;
   chip.setAttribute("aria-pressed", "false");
   chip.title = preset.hint;
   chip.addEventListener("click", () => {
@@ -183,10 +184,18 @@ for (const preset of PRESETS) {
 
 function markPresetsCustom(activeId) {
   for (const chip of presetHost.children) {
-    const preset = PRESETS.find((p) => p.label === chip.textContent);
-    const pressed = Boolean(activeId) && preset && preset.id === activeId;
+    const pressed = Boolean(activeId) && chip.dataset.preset === activeId;
     chip.setAttribute("aria-pressed", pressed ? "true" : "false");
   }
+}
+
+// After a reload the sliders may still hold a profile's exact settings; show
+// that profile as active instead of pretending nothing is applied.
+function matchingPresetId() {
+  const match = PRESETS.find((preset) =>
+    Object.entries(preset.settings).every(([key, value]) => settings[key] === value)
+  );
+  return match ? match.id : null;
 }
 
 /* ── tint swatches ────────────────────────────────────────────────────────── */
@@ -459,10 +468,15 @@ function autoScroll(index) {
   const el = sentenceEl(index);
   if (!el) return;
   const rect = el.getBoundingClientRect();
-  const margin = 90;
-  if (rect.top < margin || rect.bottom > window.innerHeight - margin) {
-    el.scrollIntoView({ block: "center", behavior: reducedMotion ? "auto" : "smooth" });
-  }
+  const readerRect = readerEl.getBoundingClientRect();
+  const margin = 88;
+  const top = Math.max(readerRect.top, 0) + margin;
+  const bottom = Math.min(readerRect.bottom, window.innerHeight) - margin;
+  if (rect.top >= top && rect.bottom <= bottom) return;
+  // A sentence taller than the visible area is scrolled to its start, so the
+  // reader hears from the beginning of what is on screen.
+  const tall = rect.height > bottom - top;
+  el.scrollIntoView({ block: tall ? "start" : "center", behavior: reducedMotion ? "auto" : "smooth" });
 }
 
 function updateProgress(index) {
@@ -842,6 +856,7 @@ function init() {
   applySettings(settings);
   syncControls();
   refreshVoices();
+  markPresetsCustom(matchingPresetId());
 
   speech.setRate(settings.rate);
   speech.setPitch(settings.pitch);
