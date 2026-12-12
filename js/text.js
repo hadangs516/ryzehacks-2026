@@ -281,7 +281,16 @@ export function toChunks(sentence, maxChars = 44) {
     chunks.push({ start, end: cut, text: text.slice(start, cut) });
     start = cut;
   }
-  chunks.push({ start, end: text.length, text: text.slice(start) });
+  // A final crumb of a few characters reads worse than a slightly long chunk,
+  // so a short tail is folded back into the chunk before it.
+  const tail = text.slice(start);
+  const previous = chunks[chunks.length - 1];
+  if (previous && tail.length < limit * 0.4 && previous.text.length + tail.length <= limit * 1.2) {
+    previous.end = text.length;
+    previous.text += tail;
+  } else {
+    chunks.push({ start, end: text.length, text: tail });
+  }
 
   // Merge away any whitespace-only chunk the cut order could produce.
   const merged = [];
