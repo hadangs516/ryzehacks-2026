@@ -133,9 +133,22 @@ function afterChange(key) {
     case "boldFirst":
       render(sourceText, { preserve: true, sample: isSample });
       break;
+    case "chunkLines":
+      render(sourceText, { preserve: true, sample: isSample });
+      break;
+    case "fontSize":
+    case "letterSpacing":
+    case "wordSpacing":
     case "lineWidth":
-      clearTimeout(renderTimer);
-      renderTimer = setTimeout(() => render(sourceText, { preserve: true, sample: isSample }), 280);
+    case "fontFamily":
+      // The chunk length follows the line width, so re-cut the text — but never
+      // while the voice is reading, or it would stop mid-sentence.
+      if (settings.chunkLines) {
+        clearTimeout(renderTimer);
+        renderTimer = setTimeout(() => {
+          if (speech.status === "idle") render(sourceText, { preserve: true, sample: isSample });
+        }, 280);
+      }
       break;
     case "rate":
       speech.setRate(settings.rate);
@@ -227,11 +240,26 @@ for (const tint of TINTS) {
 
 /* ── document rendering ───────────────────────────────────────────────────── */
 
+const LAYOUT_KEYS = ["fontSize", "letterSpacing", "wordSpacing", "lineWidth", "fontFamily"];
+
+// How many characters fit on one reading line. Measured from the reading view's
+// real width and type, because "one breath per line" is only true if the chunk
+// is not wider than the line: a Hangul syllable is about twice a Latin letter.
 function chunkLength() {
-  const base = Math.max(24, Math.min(64, Math.round(settings.lineWidth * 1.2)));
-  // A Hangul syllable is roughly twice as wide as a Latin letter, so the same
-  // character count would make a much longer visual line in Korean.
-  return { en: base, ko: Math.max(14, Math.round(base * 0.62)) };
+  const fallback = Math.max(24, Math.min(64, Math.round(settings.lineWidth * 1.2)));
+  const style = getComputedStyle(readerEl);
+  const inner =
+    readerEl.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+  if (!(inner > 120)) return { en: fallback, ko: Math.max(14, Math.round(fallback * 0.62)) };
+
+  const usable = inner - (settings.chunkLines ? settings.fontSize * 0.95 : 0) - 4;
+  const perEm = { en: 0.55, ko: 1.02 };
+  const spacing = settings.letterSpacing * settings.fontSize;
+  const fit = (lang) => {
+    const width = perEm[lang] * settings.fontSize + spacing;
+    return Math.max(12, Math.min(70, Math.floor(usable / width)));
+  };
+  return { en: fit("en"), ko: fit("ko") };
 }
 
 function render(raw, { preserve = false, sample = false } = {}) {
