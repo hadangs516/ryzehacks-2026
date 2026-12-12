@@ -41,6 +41,7 @@ Dr. Kim asked us to compare two versions of the same notice, one printed at 9 pt
 
 let settings = loadSettings();
 let sourceText = "";
+let isSample = false;
 let doc = [];
 let sentences = [];
 let selectedIndex = 0;
@@ -130,11 +131,11 @@ function afterChange(key) {
       placeRuler();
       break;
     case "boldFirst":
-      render(sourceText, { preserve: true });
+      render(sourceText, { preserve: true, sample: isSample });
       break;
     case "lineWidth":
       clearTimeout(renderTimer);
-      renderTimer = setTimeout(() => render(sourceText, { preserve: true }), 280);
+      renderTimer = setTimeout(() => render(sourceText, { preserve: true, sample: isSample }), 280);
       break;
     case "rate":
       speech.setRate(settings.rate);
@@ -174,7 +175,7 @@ for (const preset of PRESETS) {
     applySettings(settings);
     saveSettings(settings);
     syncControls();
-    render(sourceText, { preserve: true });
+    render(sourceText, { preserve: true, sample: isSample });
     presetHint.textContent = preset.hint;
     markPresetsCustom(preset.id);
     announce(`${preset.label} profile applied.`);
@@ -230,8 +231,9 @@ function chunkLength() {
   return Math.max(24, Math.min(64, Math.round(settings.lineWidth * 1.2)));
 }
 
-function render(raw, { preserve = false } = {}) {
+function render(raw, { preserve = false, sample = false } = {}) {
   sourceText = String(raw ?? "");
+  isSample = sample;
   const keep = preserve ? Math.max(0, selectedIndex) : 0;
 
   doc = segment(sourceText, { maxCharsPerChunk: chunkLength() });
@@ -342,7 +344,8 @@ function updateMeta() {
   const words = wordCount(sourceText);
   const seconds = readingSeconds(sourceText, 1);
   const minutes = seconds < 60 ? `${Math.max(5, Math.round(seconds / 5) * 5)} sec` : `${Math.round(seconds / 60)} min`;
-  metaEl.textContent = `${sentences.length} sentences · ${words} words · about ${minutes} to read`;
+  const note = isSample ? " · sample passage" : "";
+  metaEl.textContent = `${sentences.length} sentences · ${words} words · about ${minutes} to read${note}`;
 }
 
 /* ── focus ruler ──────────────────────────────────────────────────────────── */
@@ -640,7 +643,7 @@ $("reset-settings").addEventListener("click", () => {
   clearSettings();
   applySettings(settings);
   syncControls();
-  render(sourceText, { preserve: true });
+  render(sourceText, { preserve: true, sample: isSample });
   markPresetsCustom();
   presetHint.textContent = "One tap sets the whole reading view. Fine-tune anything below.";
   announce("Controls reset.");
@@ -660,13 +663,13 @@ $("open-shortcuts").addEventListener("click", () => {
 
 $("load-sample-ko").addEventListener("click", () => {
   sourceEl.value = SAMPLE_KO;
-  render(SAMPLE_KO);
+  render(SAMPLE_KO, { sample: true });
   announce("Korean sample loaded.");
 });
 
 $("load-sample-en").addEventListener("click", () => {
   sourceEl.value = SAMPLE_EN;
-  render(SAMPLE_EN);
+  render(SAMPLE_EN, { sample: true });
   announce("English sample loaded.");
 });
 
@@ -878,8 +881,13 @@ function init() {
 
   updateTransport();
 
-  if (sourceText) render(sourceText);
-  else updateMeta();
+  if (sourceText) {
+    render(sourceText, { sample: isSample });
+  } else {
+    // A first visit should show what the app does, not an empty box.
+    sourceEl.value = SAMPLE_EN;
+    render(SAMPLE_EN, { sample: true });
+  }
 
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
     navigator.serviceWorker.register("./sw.js").catch(() => {
