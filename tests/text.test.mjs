@@ -187,3 +187,106 @@ test("wordCount and readingSeconds return usable numbers", () => {
   assert.ok(seconds >= 3 && seconds < 60);
   assert.ok(readingSeconds("Reading is not one skill.", 2) < readingSeconds("Reading is not one skill.", 1));
 });
+
+/* ── abbreviations and initialisms ────────────────────────────────────────── */
+
+test("initialisms are not split down the middle", () => {
+  assert.deepEqual(toSentences("He moved to the U.S. in 2019 and stayed."), [
+    "He moved to the U.S. in 2019 and stayed.",
+  ]);
+  assert.deepEqual(toSentences("The U.K. and the U.S. signed it. Then they left."), [
+    "The U.K. and the U.S. signed it.",
+    "Then they left.",
+  ]);
+  assert.deepEqual(toSentences("The U.S. economy grew. Nobody expected that."), [
+    "The U.S. economy grew.",
+    "Nobody expected that.",
+  ]);
+});
+
+test("a degree title keeps its dot without swallowing the rest", () => {
+  assert.deepEqual(toSentences("She earned a Ph.D. in 2020 and left."), [
+    "She earned a Ph.D. in 2020 and left.",
+  ]);
+});
+
+test("short ordinary words still end a sentence", () => {
+  assert.deepEqual(toSentences("It is fine. She knows."), ["It is fine.", "She knows."]);
+  assert.deepEqual(toSentences("Yes. She left."), ["Yes.", "She left."]);
+  assert.deepEqual(toSentences("Wait... Then go."), ["Wait...", "Then go."]);
+});
+
+test("a quoted initialism is left whole", () => {
+  assert.deepEqual(toSentences('He said "U.S." twice. Then left.'), [
+    'He said "U.S." twice.',
+    "Then left.",
+  ]);
+});
+
+test("a one-syllable Korean reply is a sentence, a list letter is not", () => {
+  assert.deepEqual(toSentences("네. 알겠습니다."), ["네.", "알겠습니다."]);
+  assert.deepEqual(toSentences("가. 첫째 항목"), ["가. 첫째 항목"]);
+});
+
+test("everyday words that look like abbreviations still end a sentence", () => {
+  assert.deepEqual(toSentences("The cat sat. She said no. Then she left."), [
+    "The cat sat.",
+    "She said no.",
+    "Then she left.",
+  ]);
+  assert.deepEqual(toSentences("See No. 5 on Sat. Dec. 12."), ["See No. 5 on Sat. Dec. 12."]);
+});
+
+test("etc. and p.m. end a sentence only before a capital", () => {
+  assert.deepEqual(toSentences("Class ends at 3 p.m. The bus leaves at 4."), [
+    "Class ends at 3 p.m.",
+    "The bus leaves at 4.",
+  ]);
+  assert.deepEqual(toSentences("Pens, paper, etc. are on the desk."), [
+    "Pens, paper, etc. are on the desk.",
+  ]);
+});
+
+test("emoji joiners survive normalisation and are never cut", () => {
+  assert.equal(normalize("가족 👨‍👩‍👧 사진"), "가족 👨‍👩‍👧 사진");
+  assert.equal(normalize("a\u200Bb\uFEFF"), "ab");
+  for (let limit = 16; limit < 40; limit += 1) {
+    for (const chunk of toChunks("a" + "😀".repeat(40) + " 끝", limit)) {
+      assert.ok(!/[\uD800-\uDBFF]$/.test(chunk.text), `limit ${limit}: chunk ends inside an emoji`);
+    }
+  }
+});
+
+test("Korean gets its own chunk length", () => {
+  const doc = segment("가나다라 마바사아 자차카타 파하가나 다라마바 사아자차 카타파하.", {
+    maxCharsPerChunk: { ko: 16, en: 40 },
+  });
+  for (const chunk of doc[0].sentences[0].chunks) {
+    assert.ok(chunk.text.trim().length <= 17, chunk.text);
+  }
+});
+
+test("property: chunks always rejoin into their sentence, text is never invented", () => {
+  const parts = [
+    "학생들은", "읽기를", "어려워한다.", "Mr.", "Dr.", "e.g.", "3.14", "U.S.", "p.m.", "no.",
+    "etc.", "sat.", "네.", "Yes.", "…", "!", "?", ",", ";", ":", "—", '"quoted."', "(괄호)",
+    "😀", "👨‍👩‍👧", "1.", "가.", "①", "•", "Kim", "the", "reader", "했다.그리고", "No. 5",
+  ];
+  let seed = 7;
+  const rand = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let n = 0; n < 500; n += 1) {
+    let raw = "";
+    const length = 5 + Math.floor(rand() * 40);
+    for (let i = 0; i < length; i += 1) raw += parts[Math.floor(rand() * parts.length)] + (rand() < 0.8 ? " " : "");
+    const limit = 16 + Math.floor(rand() * 40);
+    for (const paragraph of segment(raw, { maxCharsPerChunk: limit })) {
+      for (const sentence of paragraph.sentences) {
+        assert.equal(sentence.chunks.map((chunk) => chunk.text).join(""), sentence.text, JSON.stringify(raw));
+        for (const chunk of sentence.chunks) {
+          assert.ok(chunk.text.length > 0);
+          assert.ok(!/[\uD800-\uDBFF]$/.test(chunk.text));
+        }
+      }
+    }
+  }
+});

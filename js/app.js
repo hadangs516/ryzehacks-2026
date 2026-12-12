@@ -228,7 +228,10 @@ for (const tint of TINTS) {
 /* ── document rendering ───────────────────────────────────────────────────── */
 
 function chunkLength() {
-  return Math.max(24, Math.min(64, Math.round(settings.lineWidth * 1.2)));
+  const base = Math.max(24, Math.min(64, Math.round(settings.lineWidth * 1.2)));
+  // A Hangul syllable is roughly twice as wide as a Latin letter, so the same
+  // character count would make a much longer visual line in Korean.
+  return { en: base, ko: Math.max(14, Math.round(base * 0.62)) };
 }
 
 function render(raw, { preserve = false, sample = false } = {}) {
@@ -622,8 +625,12 @@ document.addEventListener("input", (event) => {
 
   if (control.type === "checkbox") {
     value = control.dataset.kind === "highContrast" ? (control.checked ? "high" : "default") : control.checked;
-  } else if (control.type === "radio" || control.type === "range") {
+  } else if (control.type === "range") {
     value = Number(control.value);
+  } else if (control.type === "radio") {
+    // Tint and other radios carry words, not numbers; only the ones marked as
+    // numeric are coerced, or every swatch would write NaN into the setting.
+    value = control.dataset.valueType === "number" ? Number(control.value) : control.value;
   } else {
     value = control.value;
   }

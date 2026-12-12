@@ -21,9 +21,19 @@ const LATIN = /[A-Za-z]/;
 const END_CHARS = ".!?…。！？．⁇⁈⁉";
 const CLOSERS = "\"')]}\u201D\u2019\u300B\u300D\u300F\u3011\uFF09\u00BB\u203A\u2019";
 
-// Words that end with a period but do not end a sentence.
+// Words that end with a period but never end a sentence.
 const ABBREVIATIONS =
-  /(?:^|[\s(\[{"'\u201C\u2018\u2014\u2013-])(?:mr|mrs|ms|messrs|dr|dr|prof|rev|hon|sr|jr|st|vs|etc|inc|ltd|llc|co|corp|dept|univ|est|fig|figs|no|nos|vol|vols|pp|p|approx|cf|al|ed|eds|i\.e|e\.g|a\.m|p\.m|u\.s|u\.k|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\.$/i;
+  /(?:^|[\s(\[{"'\u201C\u2018\u2014\u2013-])(?:mr|mrs|ms|messrs|dr|prof|rev|hon|sr|jr|vs|inc|ltd|llc|corp|dept|univ|i\.e|e\.g|u\.s|u\.k|cf|ed|eds)\.$/i;
+
+// Words that are only abbreviations when a number or a month follows:
+// "No. 5" and "Sat. Dec. 12" stay whole, but "She said no." ends a sentence.
+const NUMBER_ABBREVIATIONS =
+  /(?:^|[\s(\[{"'\u201C\u2018])(?:no|nos|sat|sun|wed|est|co|st|p|pp|vol|vols|fig|figs|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.$/i;
+const AFTER_NUMBER = /^\s*(?:\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b)/i;
+
+// Words that can end a sentence: "Class ends at 3 p.m. The bus leaves at 4."
+// They only end it when the next word starts with a capital letter.
+const END_ABBREVIATIONS = /(?:^|[\s(\[{"'\u201C\u2018])(?:etc|a\.m|p\.m)\.$/i;
 
 // Clause joints worth cutting at when a sentence is long.
 const CLAUSE_PUNCT = ",;:\u2014\u2013\u3001\u00B7\u2026";
@@ -40,7 +50,7 @@ export function normalize(raw) {
   return String(raw ?? "")
     .normalize("NFC")
     .replace(/\r\n?/g, "\n")
-    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/[\u200B\u2060\uFEFF]/g, "")
     .replace(/\t/g, " ")
     .replace(/\u00A0/g, " ")
     .replace(/[ ]+\n/g, "\n")
@@ -111,20 +121,49 @@ export function toParagraphs(raw) {
 
 // Is the text that ended with this period just a numbering marker ("1.",
 // "가.", "iv."), i.e. the start of a list item rather than a sentence?
+// Korean markers use the enumeration letters; "네." is a reply, not a marker.
+const KOREAN_MARKER = /^[(\[]?[가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허][.)\]]?$/;
+
 function isNumberingMarker(text) {
-  return /^[(\[]?(\d{1,2}|[A-Za-z]|[ivxlcdmIVXLCDM]{1,5}|[가-힣])[.)\]]?$/.test(text);
+  if (/^[(\[]?(\d{1,2}|[A-Za-z]|[ivxlcdmIVXLCDM]{1,5})[.)\]]?$/.test(text)) return true;
+  return KOREAN_MARKER.test(text);
 }
 
-function dotEndsSentence(piece, nextChar, atParagraphStart) {
+function dotEndsSentence(piece, rest, atParagraphStart) {
+  const nextChar = rest[0] ?? "";
   if (/\d/.test(piece[piece.length - 2] || "") && /\d/.test(nextChar)) return false; // 3.14
   // A numbering marker is only a list marker at the start of a paragraph;
   // a one-syllable Korean sentence such as "네." must still end somewhere.
   if (isNumberingMarker(piece) && (atParagraphStart || /\d|[A-Za-z]/.test(piece.replace(/\.$/, "")))) {
     return false;
   }
+  // A word that can end a sentence, but only before a capital letter.
+  if (END_ABBREVIATIONS.test(piece)) return /^\s*[A-Z]/.test(rest);
+  if (isInitialism(piece, rest)) return false; // U.S. · Ph.D. · e.g. · the "p." of "p.m."
+  // An abbreviation only when a number or a month follows it.
+  if (NUMBER_ABBREVIATIONS.test(piece)) return !AFTER_NUMBER.test(rest);
   if (ABBREVIATIONS.test(piece)) return false;
   if (/[a-z]/.test(nextChar)) return false; // "e.g. and" — never a hard stop
   return true;
+}
+
+// Initialisms are the hard case for a punctuation-only splitter: "U.S." has a
+// period in the middle of a name, and "Ph.D." has one at the end of a title but
+// not at the end of the sentence.
+function isInitialism(piece, rest) {
+  const match = /([A-Za-z][A-Za-z.]*)$/.exec(piece);
+  if (!match) return false;
+  const word = match[1];
+  const dots = (word.match(/\./g) || []).length;
+  const letters = word.replace(/\./g, "");
+  if (!letters) return false;
+  // Two or more dots inside one word: U.S. · U.S.A. · Ph.D. · e.g. · a.m.
+  // (an ellipsis is not this: "Wait..." must still end the sentence)
+  if (dots >= 2 && !/\.\./.test(word)) return true;
+  if (dots !== 1 || letters.length > 2) return false;
+  // "U." before "S." is inside an initialism, and so is the dot of "Ph."
+  // before "D." — but "It is." before "She" is an ordinary sentence end.
+  return /^[A-Za-z]\./.test(rest.trimStart());
 }
 
 /**
@@ -153,7 +192,7 @@ export function toSentences(paragraph) {
 
     if (ch === "." || ch === "\uFF0E") {
       const piece = text.slice(start, end).trim();
-      if (piece && !dotEndsSentence(piece, text[end] ?? "", start === 0)) {
+      if (piece && !dotEndsSentence(piece, text.slice(end), start === 0)) {
         i = end;
         continue;
       }
@@ -232,6 +271,13 @@ export function toChunks(sentence, maxChars = 44) {
       }
     }
 
+    // Never cut between the two halves of an emoji, or before a joiner or a
+    // combining mark — a broken emoji is a broken character on screen.
+    while (cut < text.length && /[\uDC00-\uDFFF\u200D\uFE0E\uFE0F\u0300-\u036F]/.test(text[cut])) {
+      cut += 1;
+    }
+    if (cut >= text.length) break;
+
     chunks.push({ start, end: cut, text: text.slice(start, cut) });
     start = cut;
   }
@@ -273,15 +319,27 @@ export function detectLang(text) {
  * @returns {{index:number, text:string, sentences:object[]}[]}
  */
 export function segment(raw, { maxCharsPerChunk = 44 } = {}) {
+  // The limit may be one number or one per language: a Hangul syllable is about
+  // twice as wide as a Latin letter, so one count cannot fit both on a line.
+  const limitFor = (lang) => {
+    if (maxCharsPerChunk && typeof maxCharsPerChunk === "object") {
+      return maxCharsPerChunk[lang] ?? maxCharsPerChunk.en ?? 44;
+    }
+    return maxCharsPerChunk;
+  };
+
   let index = 0;
   return toParagraphs(raw).map((text, p) => {
-    const sentences = toSentences(text).map((sentence) => ({
-      index: index++,
-      paragraph: p,
-      text: sentence,
-      lang: detectLang(sentence),
-      chunks: toChunks(sentence, maxCharsPerChunk),
-    }));
+    const sentences = toSentences(text).map((sentence) => {
+      const lang = detectLang(sentence);
+      return {
+        index: index++,
+        paragraph: p,
+        text: sentence,
+        lang,
+        chunks: toChunks(sentence, limitFor(lang)),
+      };
+    });
     return { index: p, text, sentences };
   });
 }

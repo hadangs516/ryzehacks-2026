@@ -64,10 +64,11 @@ index.html            app shell: input, reading controls, reading view, speech b
 css/app.css           design tokens, reading typography, tints, focus ruler, dark mode
 js/text.js            text → paragraphs → sentences → chunks (pure, tested)
 js/speech.js          Web Speech API controller: queue, highlight, voices (pure, tested)
-js/settings.js        reading preferences and the built-in profiles (localStorage)
+js/settings.js        reading preferences, profiles and stored-value repair (localStorage)
 js/app.js             bootstrap: rendering, ruler, keyboard, read-aloud transport
-tests/text.test.mjs   24 tests for segmentation (Korean and English)
-tests/speech.test.mjs 17 tests for the speech controller
+tests/text.test.mjs     34 tests for segmentation, incl. a 500-document randomised test
+tests/speech.test.mjs   20 tests for the speech controller
+tests/settings.test.mjs  4 tests for stored-value repair
 manifest.webmanifest  installable PWA metadata
 sw.js                 offline cache (app shell, network-first navigation)
 ```
@@ -76,7 +77,7 @@ There is no build step and no dependency. Run it with any static server:
 
 ```bash
 python3 -m http.server 8080   # then open http://localhost:8080
-npm test                      # node --test tests/  (Node 20+, no packages)
+npm test                      # 58 tests, Node 20 or newer, no packages
 ```
 
 ### Text engine
@@ -87,13 +88,16 @@ npm test                      # node --test tests/  (Node 20+, no packages)
   a paragraph; hard-wrapped PDF lines are joined back together, including
   hyphenated breaks (`hyphen-` + `ated` → `hyphenated`).
 - **Sentences** — punctuation runs, closing quotes and brackets stay attached;
-  `Mr.`, `Dr.`, `e.g.`, `a.m.`, `U.S.`, `Fig.`, `No.` and decimal points do not
-  end a sentence; a numbering marker at the start of a paragraph is not a
-  sentence either.
+  initialisms keep their inner dots (`U.S.`, `Ph.D.`, `J.K.`); `Mr.`, `Dr.`,
+  `e.g.` and decimal points do not end a sentence; `No. 5` and `Sat. Dec. 12`
+  stay whole while "She said no." still ends; `p.m.` ends a sentence before a
+  capital letter but not before a lower-case word; a numbering marker at the
+  start of a paragraph is not a sentence either.
 - **Chunks** — cut after clause punctuation and before coordinating conjunctions,
-  then at word boundaries near the target length. Chunks are contiguous slices,
-  so they always rejoin into the sentence exactly; the reader never rewrites a
-  word.
+  then at word boundaries near the target length, with a shorter target for
+  Korean (a Hangul syllable is about twice as wide as a Latin letter). Chunks are
+  contiguous slices, so they always rejoin into the sentence exactly, and a cut
+  never lands inside an emoji; the reader never rewrites a word.
 
 ### Read-aloud
 

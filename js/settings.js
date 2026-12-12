@@ -129,10 +129,35 @@ export const FONT_STACKS = {
   serif: '"Iowan Old Style", Georgia, "Nanum Myeongjo", "Apple SD Gothic Neo", serif',
 };
 
+// Bounds for every numeric setting, matching the range inputs in index.html.
+// A stored value outside its range is replaced by the default instead of being
+// handed to CSS ("font-size: huge" is not a reading experience).
+const NUMERIC_BOUNDS = {
+  fontSize: [14, 40],
+  letterSpacing: [0, 0.24],
+  wordSpacing: [0, 0.6],
+  lineHeight: [1.2, 2.8],
+  lineWidth: [20, 70],
+  boldFirst: [0, 2],
+  rate: [0.6, 1.8],
+  pitch: [0.6, 1.6],
+};
+
 export function loadSettings() {
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-    return { ...DEFAULTS, ...(stored && typeof stored === "object" ? stored : {}) };
+    const merged = { ...DEFAULTS, ...(stored && typeof stored === "object" ? stored : {}) };
+    // Repair anything a previous version may have written (an early build could
+    // store NaN for the tint), so a bad value cannot leave a dead control.
+    for (const [key, [min, max]] of Object.entries(NUMERIC_BOUNDS)) {
+      const value = Number(merged[key]);
+      if (!Number.isFinite(value) || value < min || value > max) merged[key] = DEFAULTS[key];
+    }
+    if (!TINTS.some((tint) => tint.id === merged.tint)) merged.tint = DEFAULTS.tint;
+    if (merged.contrast !== "high" && merged.contrast !== "default") merged.contrast = DEFAULTS.contrast;
+    if (!FONT_STACKS[merged.fontFamily]) merged.fontFamily = DEFAULTS.fontFamily;
+    if (!["auto", "ko", "en"].includes(merged.langMode)) merged.langMode = DEFAULTS.langMode;
+    return merged;
   } catch {
     return { ...DEFAULTS };
   }
