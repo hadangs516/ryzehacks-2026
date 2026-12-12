@@ -404,6 +404,10 @@ body[data-focus-view="on"] .reader { max-height: none; }
   letter-spacing: var(--reader-letter-spacing);
   word-spacing: var(--reader-word-spacing);
   line-height: var(--reader-line-height);
+  /* Korean reads best when a word is not split across lines; a long unbroken
+     string still breaks rather than overflowing. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
   padding: clamp(1rem, 3vw, 1.8rem);
   border-radius: 12px;
   border: 1px solid var(--line);
@@ -503,14 +507,15 @@ body[data-tint="blue"]  { --reader-bg: #eaf1fa; --reader-ink: #101a28; }
 body[data-tint="slate"] { --reader-bg: #22262b; --reader-ink: #eceff3; --hl: rgba(247, 186, 92, 0.2); --hl-word: rgba(247, 186, 92, 0.34); --band: rgba(247, 186, 92, 0.1); --band-edge: rgba(247, 186, 92, 0.4); }
 body[data-tint="none"]  { --reader-bg: #ffffff; --reader-ink: #16140f; }
 
-/* high contrast wins over the tint */
+/* High contrast keeps pure black or white ink, but never throws away the
+   reader's chosen tint — a control that appears to do nothing is a bug. */
 body[data-contrast="high"] {
-  --reader-bg: #ffffff !important;
   --reader-ink: #000000 !important;
   --line: #6b6b6b;
   --band: rgba(0, 0, 0, 0.07);
   --band-edge: rgba(0, 0, 0, 0.55);
 }
+body[data-contrast="high"][data-tint="slate"] { --reader-ink: #ffffff !important; }
 body[data-contrast="high"] .reader { border-width: 2px; }
 body[data-contrast="high"] .reader .sent.is-speaking {
   background: #fff4bf;
@@ -591,7 +596,6 @@ kbd {
   body[data-tint="blue"]   { --reader-bg: #161e29; --reader-ink: #e2e9f4; }
   body[data-tint="none"]   { --reader-bg: #101113; --reader-ink: #eceff3; }
   body[data-contrast="high"] {
-    --reader-bg: #000000 !important;
     --reader-ink: #ffffff !important;
     --line: #8a8a8a;
     --band: rgba(255, 255, 255, 0.1);

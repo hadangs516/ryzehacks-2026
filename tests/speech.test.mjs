@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 
 import { createSpeech, isSpeechSupported } from "../js/speech.js";
 
+// `t.mock.timers` arrived in Node 20.4. On an older Node the two timing tests
+// are skipped instead of failing the suite.
+const canMockTimers = Boolean(test.mock && test.mock.timers && typeof test.mock.timers.enable === "function");
+
 /* A small stand-in for the Web Speech API, so the controller can be tested
    without a browser. It records what was asked of it and lets a test fire the
    events the real engine would fire. */
@@ -271,7 +275,7 @@ test("the interface reads as speaking before the engine starts a sample", () => 
   assert.equal(speech.index, 0);
 });
 
-test("without boundary events the word highlight falls back to elapsed time", (t) => {
+test("without boundary events the word highlight falls back to elapsed time", { skip: canMockTimers ? false : "needs Node 20.4+ mock timers" }, (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
   const synth = new FakeSynth(VOICES);
   const speech = createSpeech({ synth, Utterance: FakeUtterance });
@@ -293,7 +297,7 @@ test("without boundary events the word highlight falls back to elapsed time", (t
   assert.equal(words.length, count, "stopping clears the fallback timer");
 });
 
-test("a real boundary event wins and stops the estimate", (t) => {
+test("a real boundary event wins and stops the estimate", { skip: canMockTimers ? false : "needs Node 20.4+ mock timers" }, (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
   const synth = new FakeSynth(VOICES);
   const speech = createSpeech({ synth, Utterance: FakeUtterance });
