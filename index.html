@@ -4,101 +4,270 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Clearline — a reading companion that adapts to the reader</title>
-  <meta name="description" content="Paste any school text and read it with adjustable spacing, chunking, colour overlay, a focus ruler and built-in read-aloud. Runs offline, no account, no cost." />
-  <meta name="theme-color" content="#f7f3e8" />
+  <meta name="description" content="Paste any school text and read it with adjustable spacing, sentence chunking, colour tint, a focus ruler and built-in read-aloud. Korean and English, offline, no account, no cost." />
+  <meta name="theme-color" content="#f4f1ea" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="stylesheet" href="css/app.css" />
 </head>
-<body>
+<body data-tint="cream" data-contrast="default">
   <a class="skip-link" href="#reader">Skip to the reading view</a>
 
   <header class="site-header">
-    <p class="wordmark">Clearline</p>
-    <p class="tagline">A reading companion that adapts to the reader</p>
-    <p class="status-note" role="note">Hackathon scaffold — reading controls work, read-aloud and chunking are being built.</p>
+    <div class="site-header__titles">
+      <p class="wordmark">Clearline</p>
+      <p class="tagline">A reading companion that adapts to the reader</p>
+    </div>
+    <div class="site-header__actions">
+      <button type="button" id="toggle-panels" class="button button--quiet" aria-pressed="false">
+        Focus view
+      </button>
+      <button type="button" id="open-shortcuts" class="button button--quiet">
+        Keyboard shortcuts
+      </button>
+    </div>
   </header>
 
   <main class="layout">
+    <!-- ── input ─────────────────────────────────────────────────────────── -->
     <section class="panel panel--input" aria-labelledby="input-title">
       <h1 id="input-title" class="panel__title">Your text</h1>
-      <p class="panel__hint">Paste a passage, a worksheet question or a notice. Nothing is uploaded — the text stays in this browser.</p>
+      <p class="panel__hint">
+        Paste a passage, a worksheet question or a notice. Nothing is uploaded — the text stays in
+        this browser.
+      </p>
+
       <label class="field">
-        <span class="field__label">Paste text</span>
-        <textarea id="source-text" class="field__input" rows="10" spellcheck="false"
+        <span class="field__label">Paste text (Korean or English)</span>
+        <textarea id="source-text" class="field__input" rows="9" spellcheck="false"
           placeholder="Paste the text you need to read…"></textarea>
       </label>
+
       <div class="panel__actions">
-        <button type="button" id="load-sample" class="button">Load sample passage</button>
+        <button type="button" id="load-sample-ko" class="button">샘플 · 한국어</button>
+        <button type="button" id="load-sample-en" class="button">Sample · English</button>
+        <label class="button button--file">
+          Open a .txt file
+          <input type="file" id="file-input" accept=".txt,.md,text/plain" hidden />
+        </label>
         <button type="button" id="render-text" class="button button--primary">Read it</button>
       </div>
+
+      <p class="panel__hint panel__hint--tight" id="drop-hint">
+        You can also drop a .txt file here.
+      </p>
     </section>
 
+    <!-- ── controls ──────────────────────────────────────────────────────── -->
     <section class="panel panel--controls" aria-labelledby="controls-title">
       <h2 id="controls-title" class="panel__title">Reading controls</h2>
 
+      <fieldset class="fieldset fieldset--presets">
+        <legend class="control__label">Reading profiles</legend>
+        <div class="chips" id="presets" role="group" aria-label="Reading profiles"></div>
+        <p class="panel__hint panel__hint--tight" id="preset-hint">
+          One tap sets the whole reading view. Fine-tune anything below.
+        </p>
+      </fieldset>
+
       <div class="control">
-        <label class="control__label" for="font-size">Font size <output id="font-size-out">20</output> px</label>
-        <input type="range" id="font-size" min="14" max="34" step="1" value="20" data-setting="fontSize" />
+        <label class="control__label" for="font-size">
+          Text size <output id="font-size-out" for="font-size">20</output> px
+        </label>
+        <input type="range" id="font-size" min="14" max="40" step="1" value="20" data-setting="fontSize" />
       </div>
 
       <div class="control">
-        <label class="control__label" for="letter-spacing">Letter spacing <output id="letter-spacing-out">0.01</output> em</label>
-        <input type="range" id="letter-spacing" min="0" max="0.2" step="0.01" value="0.01" data-setting="letterSpacing" />
+        <label class="control__label" for="letter-spacing">
+          Letter spacing <output id="letter-spacing-out" for="letter-spacing">0.01</output> em
+        </label>
+        <input type="range" id="letter-spacing" min="0" max="0.24" step="0.01" value="0.01" data-setting="letterSpacing" />
       </div>
 
       <div class="control">
-        <label class="control__label" for="word-spacing">Word spacing <output id="word-spacing-out">0.05</output> em</label>
+        <label class="control__label" for="word-spacing">
+          Word spacing <output id="word-spacing-out" for="word-spacing">0.05</output> em
+        </label>
         <input type="range" id="word-spacing" min="0" max="0.6" step="0.01" value="0.05" data-setting="wordSpacing" />
       </div>
 
       <div class="control">
-        <label class="control__label" for="line-height">Line height <output id="line-height-out">1.9</output></label>
-        <input type="range" id="line-height" min="1.2" max="2.6" step="0.05" value="1.9" data-setting="lineHeight" />
+        <label class="control__label" for="line-height">
+          Line height <output id="line-height-out" for="line-height">1.9</output>
+        </label>
+        <input type="range" id="line-height" min="1.2" max="2.8" step="0.05" value="1.9" data-setting="lineHeight" />
       </div>
 
       <div class="control">
-        <label class="control__label" for="line-width">Line width <output id="line-width-out">38</output> rem</label>
-        <input type="range" id="line-width" min="22" max="70" step="1" value="38" data-setting="lineWidth" />
+        <label class="control__label" for="line-width">
+          Line width <output id="line-width-out" for="line-width">38</output> rem
+        </label>
+        <input type="range" id="line-width" min="20" max="70" step="1" value="38" data-setting="lineWidth" />
       </div>
 
-      <div class="control">
-        <label class="control__label" for="overlay-tint">Background tint</label>
-        <select id="overlay-tint" data-setting="tint">
-          <option value="none">None (paper white)</option>
-          <option value="cream" selected>Cream</option>
-          <option value="peach">Peach</option>
-          <option value="mint">Mint</option>
-          <option value="lilac">Lilac</option>
-          <option value="slate">Slate (low glare dark)</option>
-        </select>
-      </div>
+      <fieldset class="fieldset">
+        <legend class="control__label">Background tint</legend>
+        <div class="swatches" id="tints"></div>
+      </fieldset>
 
-      <div class="control control--switch">
-        <input type="checkbox" id="focus-ruler" data-setting="focusRuler" />
-        <label class="control__label" for="focus-ruler">Focus ruler (dim everything but the line being read)</label>
-      </div>
+      <fieldset class="fieldset">
+        <legend class="control__label">Readability</legend>
 
-      <fieldset class="control control--group">
-        <legend class="control__label">Read aloud</legend>
-        <button type="button" id="speak" class="button" disabled aria-describedby="speak-note">Start reading</button>
-        <p id="speak-note" class="panel__hint">Built in the next build step: browser speech synthesis with sentence highlighting, no API key.</p>
+        <div class="control control--stack">
+          <span class="control__label control__label--sub" id="boldfirst-label">Bold first letters</span>
+          <div class="segmented" role="radiogroup" aria-labelledby="boldfirst-label">
+            <label class="segmented__item">
+              <input type="radio" name="boldFirst" value="0" data-setting="boldFirst" />
+              <span>Off</span>
+            </label>
+            <label class="segmented__item">
+              <input type="radio" name="boldFirst" value="1" data-setting="boldFirst" />
+              <span>Light</span>
+            </label>
+            <label class="segmented__item">
+              <input type="radio" name="boldFirst" value="2" data-setting="boldFirst" />
+              <span>Strong</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="control control--stack">
+          <label class="control__label control__label--sub" for="font-family">Typeface</label>
+          <select id="font-family" data-setting="fontFamily">
+            <option value="legible">Most legible (Verdana)</option>
+            <option value="sans">System sans</option>
+            <option value="serif">Serif</option>
+          </select>
+        </div>
+
+        <div class="control control--switch">
+          <input type="checkbox" id="contrast" data-setting="contrast" data-kind="highContrast" />
+          <label class="control__label" for="contrast">High contrast (black on white)</label>
+        </div>
+
+        <div class="control control--switch">
+          <input type="checkbox" id="chunk-lines" data-setting="chunkLines" />
+          <label class="control__label" for="chunk-lines">Chunk lines (one breath per line)</label>
+        </div>
+      </fieldset>
+
+      <fieldset class="fieldset">
+        <legend class="control__label">Focus tools</legend>
+        <div class="control control--switch">
+          <input type="checkbox" id="focus-ruler" data-setting="focusRuler" />
+          <label class="control__label" for="focus-ruler">
+            Focus ruler (dim everything but the sentence being read)
+          </label>
+        </div>
+        <p class="panel__hint panel__hint--tight">
+          With the ruler on, hover a line, use ↑ ↓ inside the reading view, or start read-aloud —
+          the ruler follows the voice.
+        </p>
       </fieldset>
 
       <button type="button" id="reset-settings" class="button button--quiet">Reset controls</button>
     </section>
 
+    <!-- ── reader ────────────────────────────────────────────────────────── -->
     <section class="panel panel--reader" aria-labelledby="reader-title">
-      <h2 id="reader-title" class="panel__title">Reading view</h2>
-      <article id="reader" class="reader" tabindex="0" aria-live="polite">
-        <p class="reader__empty">Paste text on the left and press <strong>Read it</strong>.</p>
+      <div class="reader-head">
+        <div>
+          <h2 id="reader-title" class="panel__title">Reading view</h2>
+          <p class="reader-meta" id="reader-meta">No text yet — paste something on the left.</p>
+        </div>
+      </div>
+
+      <div class="speechbar" id="speechbar">
+        <div class="speechbar__row" role="toolbar" aria-label="Read aloud controls">
+          <button type="button" id="speak" class="button button--primary" aria-pressed="false">
+            Read aloud
+          </button>
+          <button type="button" id="prev-sentence" class="button">Previous sentence</button>
+          <button type="button" id="next-sentence" class="button">Next sentence</button>
+          <button type="button" id="stop" class="button button--quiet">Stop</button>
+        </div>
+
+        <div class="progress" id="progress" role="progressbar" aria-label="Read-aloud position"
+          aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="progress__bar" id="progress-bar"></div>
+        </div>
+
+        <details class="speechbar__more">
+          <summary>Voice &amp; speed</summary>
+          <div class="speechbar__grid">
+            <label class="mini">
+              <span>Speed <output id="rate-out" for="rate">1.0</output>×</span>
+              <input type="range" id="rate" min="0.6" max="1.8" step="0.05" value="1" data-setting="rate" />
+            </label>
+            <label class="mini">
+              <span>Pitch <output id="pitch-out" for="pitch">1.0</output></span>
+              <input type="range" id="pitch" min="0.6" max="1.6" step="0.05" value="1" data-setting="pitch" />
+            </label>
+            <label class="mini">
+              <span>Spoken language</span>
+              <select id="lang-mode" data-setting="langMode">
+                <option value="auto">Match each sentence</option>
+                <option value="ko">Korean</option>
+                <option value="en">English</option>
+              </select>
+            </label>
+            <label class="mini">
+              <span>Korean voice</span>
+              <select id="voice-ko" data-setting="voiceKo"></select>
+            </label>
+            <label class="mini">
+              <span>English voice</span>
+              <select id="voice-en" data-setting="voiceEn"></select>
+            </label>
+          </div>
+        </details>
+
+        <p class="panel__hint panel__hint--tight" id="speech-note">
+          Read aloud uses the voice built into your browser. No account, no API key, nothing
+          uploaded.
+        </p>
+      </div>
+
+      <article id="reader" class="reader" tabindex="0" aria-labelledby="reader-title"
+        aria-describedby="reader-help">
+        <div class="ruler-band" aria-hidden="true"></div>
+        <p class="reader__empty">
+          Paste text on the left and press <strong>Read it</strong>, or load one of the samples.
+        </p>
       </article>
+      <p id="reader-help" class="sr-only">
+        Reading view. Use arrow up and arrow down to move the focus ruler, arrow left and right to
+        move between sentences, and space to start or pause read-aloud.
+      </p>
     </section>
   </main>
 
   <footer class="site-footer">
-    <p>Text stays on this device. No account, no tracking, no paid API.</p>
+    <p>Text stays on this device. No account, no tracking, no paid API. Works offline once loaded.</p>
   </footer>
+
+  <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+
+  <dialog id="shortcuts" class="dialog" aria-labelledby="shortcuts-title">
+    <h2 id="shortcuts-title" class="dialog__title">Keyboard shortcuts</h2>
+    <p class="panel__hint">These work anywhere on the page except inside the text box.</p>
+    <dl class="keylist">
+      <div><dt><kbd>Space</kbd></dt><dd>Start or pause read-aloud</dd></div>
+      <div><dt><kbd>→</kbd></dt><dd>Next sentence</dd></div>
+      <div><dt><kbd>←</kbd></dt><dd>Previous sentence</dd></div>
+      <div><dt><kbd>↓</kbd> <kbd>↑</kbd></dt><dd>Move the focus ruler line by line</dd></div>
+      <div><dt><kbd>Enter</kbd></dt><dd>Read from the highlighted sentence</dd></div>
+      <div><dt><kbd>Esc</kbd></dt><dd>Stop read-aloud</dd></div>
+      <div><dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>Larger or smaller text</dd></div>
+      <div><dt><kbd>t</kbd></dt><dd>Next background tint</dd></div>
+      <div><dt><kbd>f</kbd></dt><dd>Focus ruler on or off</dd></div>
+      <div><dt><kbd>b</kbd></dt><dd>Cycle bold first letters</dd></div>
+      <div><dt><kbd>c</kbd></dt><dd>Chunk lines on or off</dd></div>
+      <div><dt><kbd>?</kbd></dt><dd>This list</dd></div>
+    </dl>
+    <form method="dialog"><button class="button button--primary">Close</button></form>
+  </dialog>
 
   <script type="module" src="js/app.js"></script>
 </body>

@@ -11,12 +11,128 @@ export const DEFAULTS = {
   lineWidth: 38,
   tint: "cream",
   focusRuler: false,
+  boldFirst: 0, // 0 off · 1 light · 2 strong
+  contrast: "default", // default | high
+  fontFamily: "legible", // legible | sans | serif
+  chunkLines: false,
+  rate: 1,
+  pitch: 1,
+  langMode: "auto", // auto | ko | en
+  voiceKo: "",
+  voiceEn: "",
+  focusView: false,
+};
+
+export const TINTS = [
+  { id: "cream", label: "Cream", note: "warm, no glare" },
+  { id: "peach", label: "Peach", note: "Irlen-friendly warm tint" },
+  { id: "mint", label: "Mint", note: "cool, low glare" },
+  { id: "lilac", label: "Lilac", note: "for visual stress" },
+  { id: "blue", label: "Blue", note: "high-tint option" },
+  { id: "slate", label: "Slate", note: "dark, for night reading" },
+  { id: "none", label: "Paper", note: "pure white" },
+];
+
+// One tap instead of eight sliders. Each profile is a whole reading setup:
+// the point of the app is that the *combinations* are what help, not one setting.
+export const PRESETS = [
+  {
+    id: "night",
+    label: "Late-night phone",
+    hint: "Small screen in bed: bigger text, short lines, warm tint.",
+    settings: {
+      fontSize: 22,
+      letterSpacing: 0.02,
+      wordSpacing: 0.08,
+      lineHeight: 2,
+      lineWidth: 30,
+      tint: "peach",
+      focusRuler: false,
+      boldFirst: 0,
+      contrast: "default",
+      chunkLines: false,
+    },
+  },
+  {
+    id: "dyslexia",
+    label: "Dyslexia-friendly",
+    hint: "Wide letter and word spacing, room between lines, first letters bolded.",
+    settings: {
+      fontSize: 22,
+      letterSpacing: 0.1,
+      wordSpacing: 0.24,
+      lineHeight: 2.2,
+      lineWidth: 32,
+      tint: "cream",
+      focusRuler: false,
+      boldFirst: 1,
+      contrast: "default",
+      chunkLines: false,
+    },
+  },
+  {
+    id: "lowvision",
+    label: "Low vision",
+    hint: "Largest text, short lines, maximum contrast, one line at a time.",
+    settings: {
+      fontSize: 30,
+      letterSpacing: 0.04,
+      wordSpacing: 0.12,
+      lineHeight: 2.1,
+      lineWidth: 26,
+      tint: "none",
+      focusRuler: true,
+      boldFirst: 2,
+      contrast: "high",
+      chunkLines: false,
+    },
+  },
+  {
+    id: "focus",
+    label: "Attention / ADHD",
+    hint: "One sentence at a time, chunked into lines, everything else dimmed.",
+    settings: {
+      fontSize: 21,
+      letterSpacing: 0.03,
+      wordSpacing: 0.1,
+      lineHeight: 2,
+      lineWidth: 30,
+      tint: "mint",
+      focusRuler: true,
+      boldFirst: 0,
+      contrast: "default",
+      chunkLines: true,
+    },
+  },
+  {
+    id: "light",
+    label: "Light sensitivity",
+    hint: "No pure white anywhere: soft tint, calmer contrast, generous spacing.",
+    settings: {
+      fontSize: 20,
+      letterSpacing: 0.05,
+      wordSpacing: 0.14,
+      lineHeight: 2.1,
+      lineWidth: 34,
+      tint: "lilac",
+      focusRuler: false,
+      boldFirst: 0,
+      contrast: "default",
+      chunkLines: false,
+    },
+  },
+];
+
+export const FONT_STACKS = {
+  legible: 'Verdana, Tahoma, "Segoe UI", system-ui, sans-serif',
+  sans: 'system-ui, -apple-system, "Segoe UI", Roboto, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif',
+  serif: '"Iowan Old Style", Georgia, "Nanum Myeongjo", "Apple SD Gothic Neo", serif',
 };
 
 export function loadSettings() {
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-    return { ...DEFAULTS, ...stored };
+    return { ...DEFAULTS, ...(stored && typeof stored === "object" ? stored : {}) };
   } catch {
     return { ...DEFAULTS };
   }
@@ -39,12 +155,20 @@ export function clearSettings() {
 }
 
 // Reading settings become CSS custom properties on :root, so the reading view
-// and any future chunk/sentence elements all inherit them.
+// and every sentence/chunk element inherit them.
 export function applySettings(settings, root = document.documentElement) {
+  const body = root.ownerDocument ? root.ownerDocument.body : document.body;
   root.style.setProperty("--reader-font-size", `${settings.fontSize}px`);
   root.style.setProperty("--reader-letter-spacing", `${settings.letterSpacing}em`);
   root.style.setProperty("--reader-word-spacing", `${settings.wordSpacing}em`);
   root.style.setProperty("--reader-line-height", String(settings.lineHeight));
   root.style.setProperty("--reader-line-width", `${settings.lineWidth}rem`);
-  document.body.dataset.tint = settings.tint;
+  root.style.setProperty("--font-read", FONT_STACKS[settings.fontFamily] || FONT_STACKS.legible);
+  root.style.setProperty("--first-letter-weight", settings.boldFirst ? "700" : "400");
+
+  body.dataset.tint = settings.tint;
+  body.dataset.contrast = settings.contrast;
+  body.dataset.boldFirst = String(settings.boldFirst || 0);
+  body.dataset.focusView = settings.focusView ? "on" : "off";
+  return settings;
 }
