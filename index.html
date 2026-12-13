@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="stylesheet" href="css/app.css" />
 </head>
-<body data-tint="cream" data-contrast="default">
+<body data-tint="cream" data-contrast="default" data-cvd="off" data-ambient="light">
   <a class="skip-link" href="#reader">Skip to the reading view</a>
 
   <header class="site-header">
@@ -47,6 +47,10 @@
       <div class="panel__actions">
         <button type="button" id="load-sample-ko" class="button">샘플 · 한국어</button>
         <button type="button" id="load-sample-en" class="button">Sample · English</button>
+        <label class="sr-only" for="sample-select">Demo passages</label>
+        <select id="sample-select" class="button button--select">
+          <option value="">Demo passages…</option>
+        </select>
         <label class="button button--file">
           Open a .txt file
           <input type="file" id="file-input" accept=".txt,.md,text/plain" hidden />
@@ -57,6 +61,16 @@
       <p class="panel__hint panel__hint--tight" id="drop-hint">
         You can also drop a .txt file here.
       </p>
+
+      <div class="keep-row">
+        <div class="control control--switch">
+          <input type="checkbox" id="keep-text" data-setting="keepText" />
+          <label class="control__label" for="keep-text">
+            Keep my text and place on this device (also offline)
+          </label>
+        </div>
+        <button type="button" id="forget-text" class="button button--quiet">Forget text</button>
+      </div>
     </section>
 
     <!-- ── controls ──────────────────────────────────────────────────────── -->
@@ -65,7 +79,7 @@
 
       <fieldset class="fieldset fieldset--presets">
         <legend class="control__label">Reading profiles</legend>
-        <div class="chips" id="presets" role="group" aria-label="Reading profiles"></div>
+        <div class="chips chips--presets" id="presets" role="group" aria-label="Reading profiles"></div>
         <p class="panel__hint panel__hint--tight" id="preset-hint">
           One tap sets the whole reading view. Fine-tune anything below.
         </p>
@@ -144,6 +158,31 @@
         <div class="control control--switch">
           <input type="checkbox" id="contrast" data-setting="contrast" data-kind="highContrast" />
           <label class="control__label" for="contrast">High contrast (pure black or white text)</label>
+        </div>
+
+        <div class="control control--stack">
+          <span class="control__label control__label--sub" id="cvd-label">Colour-vision safe highlights</span>
+          <div class="segmented segmented--wrap" role="radiogroup" aria-labelledby="cvd-label" aria-describedby="cvd-hint">
+            <label class="segmented__item">
+              <input type="radio" name="colorVision" value="off" data-setting="colorVision" />
+              <span>Standard</span>
+            </label>
+            <label class="segmented__item">
+              <input type="radio" name="colorVision" value="redgreen" data-setting="colorVision" />
+              <span>Red-green</span>
+            </label>
+            <label class="segmented__item">
+              <input type="radio" name="colorVision" value="blueyellow" data-setting="colorVision" />
+              <span>Blue-yellow</span>
+            </label>
+            <label class="segmented__item">
+              <input type="radio" name="colorVision" value="mono" data-setting="colorVision" />
+              <span>No colour</span>
+            </label>
+          </div>
+          <p class="panel__hint panel__hint--tight" id="cvd-hint">
+            Highlights switch to colours that stay apart, and are also marked by underline, weight and outline.
+          </p>
         </div>
 
         <div class="control control--switch">
@@ -238,7 +277,8 @@
       </article>
       <p id="reader-help" class="sr-only">
         Reading view. Use arrow up and arrow down to move the focus ruler, arrow left and right to
-        move between sentences, and space to start or pause read-aloud.
+        move between sentences, and space to start or pause read-aloud. Without a read-aloud voice,
+        space moves to the next line.
       </p>
     </section>
   </main>

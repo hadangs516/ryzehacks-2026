@@ -4,7 +4,7 @@
 // is never sent anywhere, so an offline Clearline loses nothing: the reading
 // aids and the browser's speech engine are already on the device.
 
-const CACHE = "clearline-shell-v3"; // bump on every deploy: cached assets are served cache-first
+const CACHE = "clearline-shell-v4"; // bump on every deploy: cached assets are served cache-first
 const SHELL = [
   "./",
   "./index.html",
@@ -13,6 +13,7 @@ const SHELL = [
   "./js/settings.js",
   "./js/text.js",
   "./js/speech.js",
+  "./js/samples.js",
   "./manifest.webmanifest",
   "./icons/icon.svg",
   "./icons/icon-192.png",

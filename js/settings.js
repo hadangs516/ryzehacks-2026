@@ -21,6 +21,8 @@ export const DEFAULTS = {
   voiceKo: "",
   voiceEn: "",
   focusView: false,
+  colorVision: "off", // off | redgreen | blueyellow | mono
+  keepText: true, // remember the last text and position on this device
 };
 
 export const TINTS = [
@@ -29,8 +31,24 @@ export const TINTS = [
   { id: "mint", label: "Mint", note: "cool, low glare" },
   { id: "lilac", label: "Lilac", note: "for visual stress" },
   { id: "blue", label: "Blue", note: "high-tint option" },
+  { id: "dusk", label: "Dusk", note: "dim warm grey, for light sensitivity" },
   { id: "slate", label: "Slate", note: "dark, for night reading" },
   { id: "none", label: "Paper", note: "pure white" },
+];
+
+// Tints with a dark page. The rest of the app follows them, so a dark reading
+// view is never framed by a bright screen.
+export const DARK_TINTS = ["dusk", "slate"];
+
+// Colour-vision modes. Each one moves the highlights onto hues that stay apart
+// for that kind of colour vision, and also marks them with shape: underline,
+// weight and outline. A highlight that only differs by colour is invisible to
+// someone who cannot see that colour.
+export const COLOR_VISION = [
+  { id: "off", label: "Standard" },
+  { id: "redgreen", label: "Red-green safe" },
+  { id: "blueyellow", label: "Blue-yellow safe" },
+  { id: "mono", label: "No colour" },
 ];
 
 // One tap instead of eight sliders. Each profile is a whole reading setup:
@@ -39,14 +57,15 @@ export const PRESETS = [
   {
     id: "night",
     label: "Late-night phone",
-    hint: "Small screen in bed: bigger text, short lines, warm tint.",
+    short: "Dark page · short lines",
+    hint: "Small screen in bed: a dark warm page, bigger text, short lines.",
     settings: {
       fontSize: 22,
       letterSpacing: 0.02,
       wordSpacing: 0.08,
       lineHeight: 2,
       lineWidth: 30,
-      tint: "peach",
+      tint: "slate",
       focusRuler: false,
       boldFirst: 0,
       contrast: "default",
@@ -56,6 +75,7 @@ export const PRESETS = [
   {
     id: "dyslexia",
     label: "Dyslexia-friendly",
+    short: "Wide spacing · bold starts",
     hint: "Wide letter and word spacing, room between lines, first letters bolded.",
     settings: {
       fontSize: 22,
@@ -73,6 +93,7 @@ export const PRESETS = [
   {
     id: "lowvision",
     label: "Low vision",
+    short: "30 px · high contrast",
     hint: "Largest text, short lines, maximum contrast, one line at a time.",
     settings: {
       fontSize: 30,
@@ -90,6 +111,7 @@ export const PRESETS = [
   {
     id: "focus",
     label: "Attention / ADHD",
+    short: "One sentence lit · chunked",
     hint: "One sentence at a time, chunked into lines, everything else dimmed.",
     settings: {
       fontSize: 21,
@@ -107,14 +129,15 @@ export const PRESETS = [
   {
     id: "light",
     label: "Light sensitivity",
-    hint: "No pure white anywhere: soft tint, calmer contrast, generous spacing.",
+    short: "Dim page · no bright white",
+    hint: "No bright white anywhere: a dim warm page, calmer contrast, generous spacing.",
     settings: {
       fontSize: 20,
       letterSpacing: 0.05,
       wordSpacing: 0.14,
       lineHeight: 2.1,
       lineWidth: 34,
-      tint: "lilac",
+      tint: "dusk",
       focusRuler: false,
       boldFirst: 0,
       contrast: "default",
@@ -157,6 +180,10 @@ export function loadSettings() {
     if (merged.contrast !== "high" && merged.contrast !== "default") merged.contrast = DEFAULTS.contrast;
     if (!FONT_STACKS[merged.fontFamily]) merged.fontFamily = DEFAULTS.fontFamily;
     if (!["auto", "ko", "en"].includes(merged.langMode)) merged.langMode = DEFAULTS.langMode;
+    if (!COLOR_VISION.some((mode) => mode.id === merged.colorVision)) merged.colorVision = DEFAULTS.colorVision;
+    for (const key of ["focusRuler", "chunkLines", "focusView", "keepText"]) {
+      if (typeof merged[key] !== "boolean") merged[key] = DEFAULTS[key];
+    }
     return merged;
   } catch {
     return { ...DEFAULTS };
@@ -195,5 +222,75 @@ export function applySettings(settings, root = document.documentElement) {
   body.dataset.contrast = settings.contrast;
   body.dataset.boldFirst = String(settings.boldFirst || 0);
   body.dataset.focusView = settings.focusView ? "on" : "off";
+  body.dataset.cvd = settings.colorVision || "off";
+  body.dataset.ambient = DARK_TINTS.includes(settings.tint) ? "dark" : "light";
   return settings;
+}
+
+/* ── the text itself ──────────────────────────────────────────────────────────
+   With "keep my text" on, the last pasted text and the sentence the reader was
+   on survive a reload, a closed tab and an offline restart. It is stored in
+   this browser only, next to the settings, and "Forget text" removes it. */
+
+const DRAFT_KEY = "clearline.draft.v1";
+
+// localStorage holds about five million UTF-16 units per site in most
+// browsers. Stay well inside it, so a huge paste can never push the settings
+// out or throw half-way through a write.
+export const MAX_DRAFT_CHARS = 300000;
+
+function storageOf(storage) {
+  if (storage) return storage;
+  try {
+    return globalThis.localStorage || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * @returns {{saved: boolean, reason?: "empty"|"too-long"|"unavailable"}}
+ */
+export function saveDraft(text, index = 0, storage) {
+  const store = storageOf(storage);
+  if (!store) return { saved: false, reason: "unavailable" };
+  const value = String(text ?? "");
+  try {
+    if (!value.trim()) {
+      store.removeItem(DRAFT_KEY);
+      return { saved: false, reason: "empty" };
+    }
+    if (value.length > MAX_DRAFT_CHARS) {
+      store.removeItem(DRAFT_KEY); // an older, shorter draft would be misleading
+      return { saved: false, reason: "too-long" };
+    }
+    const position = Number.isInteger(index) && index >= 0 ? index : 0;
+    store.setItem(DRAFT_KEY, JSON.stringify({ v: 1, text: value, index: position, at: Date.now() }));
+    return { saved: true };
+  } catch {
+    return { saved: false, reason: "unavailable" };
+  }
+}
+
+/** @returns {{text: string, index: number, at: number} | null} */
+export function loadDraft(storage) {
+  const store = storageOf(storage);
+  if (!store) return null;
+  try {
+    const data = JSON.parse(store.getItem(DRAFT_KEY) || "null");
+    if (!data || typeof data.text !== "string" || !data.text.trim()) return null;
+    const index = Number.isInteger(data.index) && data.index >= 0 ? data.index : 0;
+    return { text: data.text.slice(0, MAX_DRAFT_CHARS), index, at: Number(data.at) || 0 };
+  } catch {
+    return null;
+  }
+}
+
+export function clearDraft(storage) {
+  const store = storageOf(storage);
+  try {
+    if (store) store.removeItem(DRAFT_KEY);
+  } catch {
+    /* ignore */
+  }
 }

@@ -13,29 +13,20 @@ import {
   saveSettings,
   clearSettings,
   applySettings,
+  saveDraft,
+  loadDraft,
+  clearDraft,
 } from "./settings.js";
 import { segment, allSentences, wordCount, readingSeconds } from "./text.js";
-import { createSpeech, isSpeechSupported } from "./speech.js";
+import { createSpeech, isSpeechSupported, voiceCoverage } from "./speech.js";
+import { SAMPLES, sampleById } from "./samples.js";
 
 /* ── samples ──────────────────────────────────────────────────────────────── */
 
-const SAMPLE_KO = `[안내] 2학기 수행평가 안내
+const SAMPLE_EN = sampleById("en").text;
 
-1. 대상: 1학년 전체
-2. 제출 기한: 12월 18일(금) 23:59까지
-3. 제출 방법: 온라인 제출 시스템에 PDF로 업로드
-
-수행평가에서 중요한 것은 '무엇을 아는가'만이 아니다. 알고 있는 내용을 읽는 사람이 이해할 수 있도록 정리하는 능력, 이른바 Critical Thinking도 함께 평가한다. 따라서 답안은 결론부터 쓰고, 근거를 문장 단위로 나누어 제시하는 것이 좋다.
-
-평가는 세 영역으로 이루어진다. 개념 이해 40점, 자료 해석 40점, 서술형 20점이다. 서술형 문항은 분량보다 논리의 순서를 본다.`;
-
-const SAMPLE_EN = `Reading is not one skill. It is a set of small conditions that have to line up: enough light, enough contrast, not too much noise, letters far enough apart, lines short enough that the eye can find the next one, and enough time.
-
-For a lot of students, one of those conditions is missing on a screen. A PDF that looks fine to a teacher can be unreadable at 11 p.m. on a phone: black text on white glass, forty characters per line, twenty lines to a paragraph.
-
-Clearline keeps the words exactly as they are and changes only the shape around them. Nothing is rewritten and nothing is summarised, because the point is to read the real text — the exam question, the notice, the chapter — and to keep what it says.
-
-Dr. Kim asked us to compare two versions of the same notice, one printed at 9 pt with 40 characters per line and one set at 16 pt with a warm tint and wider letter spacing, and to write a paragraph about which one was easier to read and why.`;
+// Past this the page would spend more time building than anyone spends reading.
+const MAX_INPUT = 1000000;
 
 /* ── state ────────────────────────────────────────────────────────────────── */
 
@@ -51,6 +42,9 @@ let wordCache = new Map();
 let currentWord = null;
 let currentChunk = null;
 let renderTimer = 0;
+let renderToken = 0;
+let draftTimer = 0;
+let draftWarned = false;
 
 const reducedMotion =
   typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -165,6 +159,13 @@ function afterChange(key) {
     case "voiceEn":
       speech.setVoice("en", settings.voiceEn);
       break;
+    case "keepText":
+      if (settings.keepText) rememberText({ now: true });
+      else {
+        clearDraft();
+        announce("Your text will not be kept on this device.");
+      }
+      break;
     default:
       break;
   }
@@ -178,8 +179,14 @@ const presetHint = $("preset-hint");
 for (const preset of PRESETS) {
   const chip = document.createElement("button");
   chip.type = "button";
-  chip.className = "chip";
-  chip.textContent = preset.label;
+  chip.className = "chip chip--preset";
+  const name = document.createElement("span");
+  name.className = "chip__name";
+  name.textContent = preset.label;
+  const short = document.createElement("span");
+  short.className = "chip__short";
+  short.textContent = preset.short || "";
+  chip.append(name, short);
   chip.dataset.preset = preset.id;
   chip.setAttribute("aria-pressed", "false");
   chip.title = preset.hint;
@@ -262,10 +269,22 @@ function chunkLength() {
   return { en: fit("en"), ko: fit("ko") };
 }
 
-function render(raw, { preserve = false, sample = false } = {}) {
-  sourceText = String(raw ?? "");
+// Sentences rendered in one go before the rest is handed to later frames. A
+// pasted textbook chapter (100,000+ characters) shows its first screen at once
+// and finishes building while the reader starts reading.
+const FIRST_BATCH = 300;
+const NEXT_BATCH = 600;
+
+function render(raw, { preserve = false, sample = false, at = null } = {}) {
+  let text = String(raw ?? "");
+  if (text.length > MAX_INPUT) {
+    text = text.slice(0, MAX_INPUT);
+    announce(`Only the first ${MAX_INPUT.toLocaleString("en")} characters are shown.`);
+  }
+  sourceText = text;
   isSample = sample;
-  const keep = preserve ? Math.max(0, selectedIndex) : 0;
+  const keep = Number.isInteger(at) ? at : preserve ? Math.max(0, selectedIndex) : 0;
+  const token = ++renderToken;
 
   doc = segment(sourceText, { maxCharsPerChunk: chunkLength() });
   sentences = allSentences(doc);
@@ -275,46 +294,81 @@ function render(raw, { preserve = false, sample = false } = {}) {
   clearWordHighlight();
   clearSpeaking();
 
-  const fragment = document.createDocumentFragment();
-
   if (!sentences.length) {
     const empty = document.createElement("p");
     empty.className = "reader__empty";
     empty.textContent = "Paste text on the left and press Read it, or load one of the samples.";
-    fragment.append(empty);
-  } else {
-    for (const paragraph of doc) {
-      const p = document.createElement("p");
-      p.className = "para";
-      for (const sentence of paragraph.sentences) {
-        // Sentences are trimmed when split, so the space that separated them in
-        // the source has to be put back between the spans.
-        if (p.childNodes.length) p.append(document.createTextNode(" "));
-        p.append(buildSentence(sentence));
-      }
-      fragment.append(p);
-    }
+    readerEl.replaceChildren(bandEl, empty);
+    updateMeta();
+    selectedIndex = 0;
+    rulerIndex = -1;
+    setRuler(-1);
+    updateTransport();
+    return;
   }
 
-  readerEl.replaceChildren(bandEl, fragment);
-  updateMeta();
+  // Paragraph elements are made up front (cheap); sentences are filled in
+  // batches, in reading order.
+  const paragraphs = doc.map(() => {
+    const p = document.createElement("p");
+    p.className = "para";
+    return p;
+  });
+  const queue = [];
+  doc.forEach((paragraph, i) => {
+    for (const sentence of paragraph.sentences) queue.push([paragraphs[i], sentence]);
+  });
 
-  selectedIndex = sentences.length ? Math.min(keep, sentences.length - 1) : 0;
+  let done = 0;
+  const fill = (count) => {
+    const stop = Math.min(queue.length, done + count);
+    for (; done < stop; done += 1) {
+      const [p, sentence] = queue[done];
+      // Sentences are trimmed when split, so the space that separated them in
+      // the source has to be put back between the spans.
+      if (p.childNodes.length) p.append(document.createTextNode(" "));
+      p.append(buildSentence(sentence));
+    }
+  };
+
+  fill(Math.max(FIRST_BATCH, keep + 40));
+  readerEl.replaceChildren(bandEl, ...paragraphs);
+  updateMeta(done < queue.length);
+
+  selectedIndex = Math.min(keep, sentences.length - 1);
   rulerIndex = -1;
-  setRuler(sentences.length ? selectedIndex : -1);
-  if (sentences.length) speech.setIndex(selectedIndex);
-
+  setRuler(selectedIndex);
+  speech.setIndex(selectedIndex);
   updateTransport();
+
+  const more = () => {
+    if (token !== renderToken) return; // a newer render took over
+    fill(NEXT_BATCH);
+    if (done < queue.length) {
+      setTimeout(more, 0);
+    } else {
+      updateMeta(false);
+      placeRuler();
+    }
+  };
+  if (done < queue.length) setTimeout(more, 0);
 }
 
+// Each sentence is built as chunks of plain text. The per-word spans the voice
+// highlight needs are only made for the sentence being read (ensureWords), so
+// a long text costs a few thousand elements instead of a hundred thousand.
 function buildSentence(sentence) {
   const span = document.createElement("span");
   span.className = "sent";
   span.id = `s-${sentence.index}`;
   span.dataset.i = String(sentence.index);
   span.lang = sentence.lang === "ko" ? "ko" : "en";
+  fillSentence(span, sentence, null);
+  return span;
+}
 
-  const words = [];
+function fillSentence(span, sentence, words) {
+  span.replaceChildren();
   for (const chunk of sentence.chunks) {
     const chunkEl = document.createElement("span");
     chunkEl.className = "chunk";
@@ -322,8 +376,17 @@ function buildSentence(sentence) {
     appendWords(chunkEl, sentence, chunk.start, chunk.end, words);
     span.append(chunkEl);
   }
-  wordCache.set(sentence.index, words);
-  return span;
+}
+
+function ensureWords(index) {
+  if (wordCache.has(index)) return wordCache.get(index);
+  const sentence = sentences[index];
+  const span = sentence ? sentenceEl(index) : null;
+  if (!span) return null;
+  const words = [];
+  fillSentence(span, sentence, words);
+  wordCache.set(index, words);
+  return words;
 }
 
 const WORD_PATTERN = /\s+|\S+/g;
@@ -337,6 +400,11 @@ function appendWords(container, sentence, start, end, words) {
     if (!value) continue;
     if (/^\s+$/.test(value)) {
       container.append(document.createTextNode(value));
+      continue;
+    }
+    if (!words) {
+      // no word spans: the bold first letters go straight into the chunk
+      paintWord(container, value, sentence.lang);
       continue;
     }
     const wordEl = document.createElement("span");
@@ -356,7 +424,7 @@ function paintWord(el, value, lang) {
   const strength = Number(settings.boldFirst) || 0;
   const chars = Array.from(value);
   if (!strength || chars.length < 2) {
-    el.textContent = value;
+    el.append(document.createTextNode(value));
     return;
   }
   const want = lang === "ko" ? 1 : strength === 1 ? 1 : 2;
@@ -367,7 +435,7 @@ function paintWord(el, value, lang) {
   el.append(bold, document.createTextNode(chars.slice(take).join("")));
 }
 
-function updateMeta() {
+function updateMeta(building = false) {
   if (!sentences.length) {
     metaEl.textContent = "No text yet — paste something on the left.";
     return;
@@ -375,7 +443,7 @@ function updateMeta() {
   const words = wordCount(sourceText);
   const seconds = readingSeconds(sourceText, 1);
   const minutes = seconds < 60 ? `${Math.max(5, Math.round(seconds / 5) * 5)} sec` : `${Math.round(seconds / 60)} min`;
-  const note = isSample ? " · sample passage" : "";
+  const note = building ? " · still laying out the rest…" : isSample ? " · sample passage" : "";
   metaEl.textContent = `${sentences.length} sentences · ${words} words · about ${minutes} to read${note}`;
 }
 
@@ -475,7 +543,7 @@ function clearWordHighlight() {
 }
 
 function highlightWord(sentenceIndex, charIndex) {
-  const words = wordCache.get(sentenceIndex);
+  const words = ensureWords(sentenceIndex);
   if (!words || !words.length) return;
   let found = null;
   let low = 0;
@@ -552,6 +620,7 @@ speech.on("sentence", (index) => {
   if (index >= 0) {
     setRuler(index);
     selectedIndex = index;
+    rememberText();
     autoScroll(index);
     setSpeaking(speech.status === "idle" ? -1 : index);
   } else {
@@ -568,6 +637,36 @@ speech.on("word", (index, charIndex) => {
   highlightWord(index, charIndex);
 });
 
+// Set when the engine accepted a request and never started: from then on Space
+// steps line by line, as it does in a browser with no voice at all.
+let voiceBroken = false;
+
+const LANG_NAME = { ko: "Korean", en: "English" };
+
+speech.on("error", ({ reason, lang, skipped }) => {
+  const note = $("speech-note");
+  let message;
+  if (reason === "no-start") {
+    voiceBroken = true;
+    message =
+      "Read-aloud did not start: this browser may have no voice installed, or its audio is blocked. " +
+      "The reading aids still work. Space and the arrow keys move line by line.";
+  } else if (reason === "voice-unavailable" || reason === "language-unavailable") {
+    message = skipped
+      ? `There is no ${LANG_NAME[lang] || ""} voice on this device, so that part was skipped.`
+      : `There is no ${LANG_NAME[lang] || ""} voice on this device. Read-aloud stopped.`;
+  } else if (reason === "not-allowed") {
+    message = "The browser blocked read-aloud until you press a button on the page. Press Read aloud again.";
+  } else if (skipped) {
+    message = "One part could not be read aloud and was skipped.";
+  } else {
+    message = "Read-aloud stopped because the browser's voice failed. The reading aids still work.";
+  }
+  if (note) note.textContent = message;
+  announce(message);
+  updateTransport();
+});
+
 speech.on("finish", () => {
   announce("Finished reading. Press space to read again.");
   updateTransport();
@@ -577,6 +676,7 @@ speech.on("finish", () => {
 
 speakButton.addEventListener("click", () => {
   if (!sentences.length) return;
+  voiceBroken = false; // a fresh press is a fresh try
   if (speech.status === "idle" && selectedIndex !== speech.index) speech.setIndex(selectedIndex);
   speech.toggle();
   announce(speech.status === "paused" ? "Paused." : "Reading aloud.");
@@ -636,11 +736,22 @@ function fillVoiceSelect(select, lang) {
 function refreshVoices() {
   if (!supportsSpeech) {
     $("speech-note").textContent =
-      "This browser has no speech synthesis. Everything else still works — the reading aids do not need it.";
+      "This browser has no read-aloud voice. Everything else still works: Space and the arrow keys move the focus ruler line by line.";
     return;
   }
   fillVoiceSelect(voiceKoSelect, "ko");
   fillVoiceSelect(voiceEnSelect, "en");
+
+  // Say before reading which language has no voice, rather than reading a
+  // Korean sentence into silence. Chrome fills the list late, so an empty list
+  // is not reported as missing voices.
+  const coverage = voiceCoverage(window.speechSynthesis.getVoices?.() || []);
+  if (coverage.total && (!coverage.ko || !coverage.en)) {
+    const missing = !coverage.ko ? "Korean" : "English";
+    $("speech-note").textContent =
+      `This device has no ${missing} voice, so ${missing} sentences may be skipped. ` +
+      "You can add one in your system's speech or text-to-speech settings.";
+  }
 }
 
 /* ── reading controls ─────────────────────────────────────────────────────── */
@@ -696,20 +807,46 @@ $("open-shortcuts").addEventListener("click", () => {
 
 /* ── input ────────────────────────────────────────────────────────────────── */
 
-$("load-sample-ko").addEventListener("click", () => {
-  sourceEl.value = SAMPLE_KO;
-  render(SAMPLE_KO, { sample: true });
-  announce("Korean sample loaded.");
-});
+function loadSample(id) {
+  const sample = sampleById(id);
+  if (!sample) return;
+  sourceEl.value = sample.text;
+  sourceEl.removeAttribute("aria-invalid");
+  render(sample.text, { sample: true });
+  rememberText({ now: true });
+  announce(`${sample.label} loaded.`);
+}
 
-$("load-sample-en").addEventListener("click", () => {
-  sourceEl.value = SAMPLE_EN;
-  render(SAMPLE_EN, { sample: true });
-  announce("English sample loaded.");
-});
+$("load-sample-ko").addEventListener("click", () => loadSample("ko"));
+$("load-sample-en").addEventListener("click", () => loadSample("en"));
+
+const sampleSelect = $("sample-select");
+if (sampleSelect) {
+  for (const sample of SAMPLES.filter((item) => item.demo)) {
+    const option = document.createElement("option");
+    option.value = sample.id;
+    option.textContent = sample.label;
+    option.title = sample.note || "";
+    sampleSelect.append(option);
+  }
+  sampleSelect.addEventListener("change", () => {
+    if (sampleSelect.value) loadSample(sampleSelect.value);
+    sampleSelect.value = "";
+  });
+}
 
 $("render-text").addEventListener("click", () => {
+  // Nothing but spaces, tabs or blank lines: keep what is on screen and say so,
+  // instead of replacing a passage with an empty page.
+  if (!sourceEl.value.trim()) {
+    sourceEl.setAttribute("aria-invalid", "true");
+    sourceEl.focus();
+    announce("There is no text to read yet. Paste some text or load a sample.");
+    return;
+  }
+  sourceEl.removeAttribute("aria-invalid");
   render(sourceEl.value);
+  rememberText({ now: true });
   readerEl.focus({ preventScroll: true });
   if (window.matchMedia("(max-width: 61.99rem)").matches) {
     readerEl.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
@@ -741,6 +878,7 @@ fileInput.addEventListener("change", async () => {
     const text = await readTextFile(file);
     sourceEl.value = text;
     render(text);
+    rememberText({ now: true });
     announce(`${file.name} loaded.`);
   } catch {
     announce("That file could not be read.");
@@ -767,6 +905,7 @@ document.addEventListener("drop", async (event) => {
     const text = await readTextFile(file);
     sourceEl.value = text;
     render(text);
+    rememberText({ now: true });
     announce(`${file.name} loaded.`);
   } catch {
     announce("That file could not be read.");
@@ -807,6 +946,11 @@ document.addEventListener("keydown", (event) => {
     case " ":
       if (onButton) return; // let a focused button do its own thing
       event.preventDefault();
+      if (!supportsSpeech || voiceBroken) {
+        // No voice: Space steps through the text line by line instead.
+        moveRuler(event.shiftKey ? -1 : 1);
+        return;
+      }
       speech.toggle();
       announce(speech.status === "paused" ? "Paused." : "Reading aloud.");
       return;
@@ -829,6 +973,7 @@ document.addEventListener("keydown", (event) => {
     case "Enter":
       if (onButton) return;
       event.preventDefault();
+      if (!supportsSpeech) return;
       speech.setIndex(rulerIndex >= 0 ? rulerIndex : selectedIndex);
       speech.play();
       announce("Reading aloud.");
@@ -886,7 +1031,42 @@ function moveRuler(step) {
   setRuler(next);
   speech.setIndex(next);
   sentenceEl(next)?.scrollIntoView({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
+  rememberText();
 }
+
+/* ── keeping the text ─────────────────────────────────────────────────────── */
+
+// The text and the sentence the reader was on are kept on this device, so a
+// reload, a closed tab or an offline restart puts them back where they were.
+function rememberText({ now = false } = {}) {
+  if (!settings.keepText) return;
+  clearTimeout(draftTimer);
+  const write = () => {
+    const value = sourceEl.value.trim() ? sourceEl.value : sourceText;
+    const index = value === sourceText ? Math.max(0, selectedIndex) : 0;
+    const result = saveDraft(value, index);
+    if (!result.saved && result.reason === "too-long" && !draftWarned) {
+      draftWarned = true;
+      announce("This text is too long to keep on this device. It will not come back after a restart.");
+    }
+  };
+  if (now) write();
+  else draftTimer = setTimeout(write, 500);
+}
+
+sourceEl.addEventListener("input", () => {
+  if (sourceEl.value.trim()) sourceEl.removeAttribute("aria-invalid");
+  rememberText();
+});
+
+$("forget-text")?.addEventListener("click", () => {
+  clearDraft();
+  sourceEl.value = "";
+  render("");
+  announce("Text removed from this page and from this device.");
+});
+
+window.addEventListener("pagehide", () => rememberText({ now: true }));
 
 /* ── boot ─────────────────────────────────────────────────────────────────── */
 
@@ -916,7 +1096,17 @@ function init() {
 
   updateTransport();
 
-  if (sourceText) {
+  const draft = settings.keepText ? loadDraft() : null;
+  if (draft) {
+    // Back where the reader left off: same text, same sentence, also offline.
+    const sample = SAMPLES.some((item) => item.text === draft.text);
+    sourceEl.value = draft.text;
+    render(draft.text, { sample, at: draft.index });
+    if (!sample && sentences.length) {
+      announce(`Your last text is back, at sentence ${selectedIndex + 1} of ${sentences.length}.`);
+      sentenceEl(selectedIndex)?.scrollIntoView({ block: "center" });
+    }
+  } else if (sourceText) {
     render(sourceText, { sample: isSample });
   } else {
     // A first visit should show what the app does, not an empty box.

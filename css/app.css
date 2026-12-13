@@ -9,16 +9,18 @@
   --ink-soft: #55524a;
   --line: #d9d3c6;
   --panel: #fffdf8;
+  --surface: #fffefb; /* buttons, inputs, chips: soft white, never #fff */
   --accent: #2f5d50;
   --accent-ink: #ffffff;
   --focus: #b45309;
 
-  --reader-bg: #fbf8f1;
-  --reader-ink: #1a1814;
-  --hl: rgba(180, 83, 9, 0.16);
-  --hl-word: rgba(180, 83, 9, 0.3);
-  --band: rgba(180, 83, 9, 0.1);
-  --band-edge: rgba(180, 83, 9, 0.45);
+  /* The reading view is described by three colours per tint: page, ink and
+     accent. Everything else (sentence highlight, word highlight, ruler band,
+     dimmed lines) is mixed from them on <body>, so every tint, the dark
+     variants, high contrast and the colour-vision modes stay consistent. */
+  --reader-bg: #f8f0dc;
+  --reader-ink: #1c1915;
+  --reader-accent: #a35f00;
 
   /* reading settings, written by js/settings.js */
   --reader-font-size: 20px;
@@ -159,7 +161,7 @@ body[data-focus-view="on"] .reader { max-height: none; }
   font: inherit;
   line-height: 1.5;
   color: var(--ink);
-  background: #ffffff;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 10px;
   resize: vertical;
@@ -180,7 +182,7 @@ body[data-focus-view="on"] .reader { max-height: none; }
   padding: 0.5rem 0.85rem;
   border-radius: 999px;
   border: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--surface);
   color: var(--ink);
   cursor: pointer;
   line-height: 1.3;
@@ -224,7 +226,7 @@ body[data-focus-view="on"] .reader { max-height: none; }
   padding: 0.45rem 0.55rem;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--surface);
   color: var(--ink);
 }
 
@@ -262,7 +264,7 @@ body[data-focus-view="on"] .reader { max-height: none; }
   padding: 0.4rem 0.7rem;
   border-radius: 999px;
   border: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--surface);
   color: var(--ink);
   cursor: pointer;
 }
@@ -273,6 +275,28 @@ body[data-focus-view="on"] .reader { max-height: none; }
   color: var(--accent-ink);
   font-weight: 600;
 }
+/* A pressed control is marked by a tick as well as by colour. */
+.chip[aria-pressed="true"]::before,
+.segmented__item input:checked + span::before { content: "\2713\00a0"; }
+
+.chips--presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.6rem, 1fr));
+  gap: 0.45rem;
+}
+.chip--preset {
+  display: grid;
+  gap: 0.1rem;
+  text-align: left;
+  border-radius: 12px;
+  padding: 0.5rem 0.65rem 0.55rem;
+  line-height: 1.25;
+}
+.chip--preset .chip__name { font-weight: 600; font-size: 0.86rem; }
+.chip--preset .chip__short { font-size: 0.74rem; color: var(--ink-soft); }
+.chip--preset[aria-pressed="true"] .chip__short { color: inherit; opacity: 0.9; }
+.chip--preset[aria-pressed="true"]::before { content: none; }
+.chip--preset[aria-pressed="true"] .chip__name::before { content: "\2713\00a0"; }
 
 .swatches {
   display: grid;
@@ -296,15 +320,39 @@ body[data-focus-view="on"] .reader { max-height: none; }
 }
 .swatch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .swatch__chip {
+  display: grid;
+  place-items: center;
   width: 100%;
-  height: 1.5rem;
+  height: 2rem;
   border-radius: 6px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
+  border: 1px solid color-mix(in srgb, var(--reader-ink) 18%, transparent);
+  background: var(--reader-bg);
+  color: var(--reader-ink);
+  box-shadow: inset 0 -4px 0 var(--reader-accent);
+  font-family: var(--font-read);
+  font-size: 0.95rem;
+  font-weight: 600;
 }
+.swatch__chip::after { content: "Aa"; }
 .swatch:has(input:checked) {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--hl);
+  box-shadow: 0 0 0 2px var(--accent);
   font-weight: 600;
+}
+.swatch:has(input:checked)::after {
+  content: "\2713";
+  position: absolute;
+  top: -0.45rem;
+  right: -0.35rem;
+  width: 1.15rem;
+  height: 1.15rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.7rem;
+  font-weight: 700;
 }
 .swatch:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
 
@@ -321,7 +369,7 @@ body[data-focus-view="on"] .reader { max-height: none; }
   padding: 0.35rem 0.8rem;
   font-size: 0.82rem;
   cursor: pointer;
-  background: #ffffff;
+  background: var(--surface);
   color: var(--ink);
 }
 .segmented__item + .segmented__item span { border-left: 1px solid var(--line); }
@@ -330,6 +378,26 @@ body[data-focus-view="on"] .reader { max-height: none; }
   color: var(--accent-ink);
   font-weight: 600;
 }
+.segmented--wrap { display: flex; flex-wrap: wrap; border-radius: 12px; }
+.segmented--wrap .segmented__item { flex: 1 1 auto; }
+.segmented--wrap .segmented__item span { text-align: center; }
+
+.button--select { appearance: auto; padding-right: 0.6rem; }
+
+.keep-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.8rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+.keep-row .control--switch { margin: 0; flex: 1 1 14rem; }
+
+.field__input[aria-invalid="true"] { border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 25%, transparent); }
+
 .segmented__item input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: -3px; }
 
 /* ---------- reader panel ---------- */
@@ -433,21 +501,50 @@ body[data-focus-view="on"] .reader { max-height: none; }
   letter-spacing: 0;
 }
 
+/* ---------- derived reading tokens ----------
+   Declared on <body> because that is where the tint, contrast and colour-vision
+   attributes live; a var() is resolved where it is declared. */
+
+body {
+  --hl: color-mix(in srgb, var(--reader-accent) 22%, transparent);
+  --hl-word: color-mix(in srgb, var(--reader-accent) 40%, transparent);
+  --band: color-mix(in srgb, var(--reader-accent) 13%, transparent);
+  --band-edge: var(--reader-accent);
+  --dim-ink: color-mix(in srgb, var(--reader-ink) 55%, var(--reader-bg));
+  --mark-word: var(--reader-accent);
+  --mark-line: transparent; /* underline of the spoken sentence, off by default */
+  --band-style: solid;
+}
+
 /* sentences and chunks are inline so the paragraph flow is preserved */
-.sent { border-radius: 6px; transition: opacity 140ms ease-out, background-color 140ms ease-out; }
+.sent {
+  border-radius: 6px;
+  text-underline-offset: 0.22em;
+  transition: color 140ms ease-out, background-color 140ms ease-out;
+}
 .sent.is-speaking {
+  text-decoration: underline 0.1em var(--mark-line);
   background: var(--hl);
   box-shadow: 0 0 0 0.16em var(--hl);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
-.sent.is-selected:not(.is-speaking) { background: var(--hl); box-shadow: none; }
+.sent.is-selected:not(.is-speaking) {
+  background: var(--band);
+  box-shadow: none;
+  text-decoration: underline dotted 0.08em var(--reader-accent);
+}
 
 .chunk { border-radius: 4px; }
 .chunk.is-chunk { background: var(--hl-word); }
 
 .word { border-radius: 4px; }
-.word.is-word { background: var(--hl-word); box-shadow: 0 0 0 0.1em var(--hl-word); }
+/* The word being spoken gets a coloured fill and a heavy bar under it. The bar
+   is a shadow, not a border, so nothing reflows while the voice moves. */
+.word.is-word {
+  background: var(--hl-word);
+  box-shadow: 0 0 0 0.1em var(--hl-word), inset 0 -0.16em 0 var(--mark-word);
+}
 
 /* first-letter bolding (works for Hangul syllables and Latin letters alike) */
 .reader b.bl { font-weight: 700; }
@@ -468,11 +565,15 @@ body[data-bold-first="2"] .reader b.bl { font-weight: 800; }
   width: 0.32em;
   height: 0.32em;
   border-radius: 50%;
-  background: currentColor;
-  opacity: 0.22;
+  background: var(--reader-accent);
+  opacity: 0.55;
 }
 
-/* ---------- focus ruler ---------- */
+/* ---------- focus ruler ----------
+   The band is a tinted strip with a solid bar on its left edge, like a finger
+   under the line. Lines outside it are dimmed by mixing the ink toward the
+   page (still 3:1 or better), not by opacity, so first-letter bold and
+   highlights keep their weight. */
 
 .ruler-band {
   position: absolute;
@@ -481,8 +582,8 @@ body[data-bold-first="2"] .reader b.bl { font-weight: 800; }
   top: 0;
   height: 0;
   background: var(--band);
-  border-top: 1px solid var(--band-edge);
-  border-bottom: 1px solid var(--band-edge);
+  border-block: 1px var(--band-style) color-mix(in srgb, var(--band-edge) 55%, transparent);
+  box-shadow: inset 5px 0 0 var(--band-edge);
   border-radius: 4px;
   pointer-events: none;
   opacity: 0;
@@ -490,48 +591,131 @@ body[data-bold-first="2"] .reader b.bl { font-weight: 800; }
   transition: opacity 120ms ease-out, top 90ms linear, height 90ms linear;
 }
 
-.reader[data-ruler="on"] .sent { opacity: 0.42; }
-.reader[data-ruler="on"] .sent.is-ruler { opacity: 1; }
+.reader[data-ruler="on"] .sent { color: var(--dim-ink); }
+.reader[data-ruler="on"] .sent.is-ruler,
+.reader[data-ruler="on"] .sent.is-speaking { color: var(--reader-ink); }
 .reader[data-ruler="on"] .ruler-band { opacity: 1; }
 
-/* In high contrast the dimmed text must stay legible, or the mode contradicts itself. */
-body[data-contrast="high"] .reader[data-ruler="on"] .sent { opacity: 0.62; }
+/* ---------- tints ----------
+   Each tint is page / ink / accent. The same rule paints its swatch, so the
+   swatch always shows what the reading view will look like, "Aa" included.
+   Every pair is checked by tests/contrast.test.mjs: ink 7:1 or better,
+   accent 3:1 or better against the page. */
 
-/* ---------- tints ---------- */
+body[data-tint="cream"], [data-tint-chip="cream"] { --reader-bg: #f8f0dc; --reader-ink: #1c1915; --reader-accent: #a35f00; }
+body[data-tint="peach"], [data-tint-chip="peach"] { --reader-bg: #fbe2cf; --reader-ink: #22180f; --reader-accent: #ad4526; }
+body[data-tint="mint"], [data-tint-chip="mint"] { --reader-bg: #d9efe1; --reader-ink: #10201a; --reader-accent: #1d7350; }
+body[data-tint="lilac"], [data-tint-chip="lilac"] { --reader-bg: #ebdaf4; --reader-ink: #1b1430; --reader-accent: #6a48b0; }
+body[data-tint="blue"], [data-tint-chip="blue"] { --reader-bg: #d6e4f8; --reader-ink: #0e1a2b; --reader-accent: #2a5fae; }
+body[data-tint="dusk"], [data-tint-chip="dusk"] { --reader-bg: #3a3632; --reader-ink: #e9e1d3; --reader-accent: #e0a85a; }
+body[data-tint="slate"], [data-tint-chip="slate"] { --reader-bg: #1f242b; --reader-ink: #e8edf2; --reader-accent: #f0b356; }
+body[data-tint="none"], [data-tint-chip="none"] { --reader-bg: #ffffff; --reader-ink: #15130f; --reader-accent: #2f5d50; }
 
-body[data-tint="cream"] { --reader-bg: #fbf8f1; --reader-ink: #1a1814; }
-body[data-tint="peach"] { --reader-bg: #fdf1e7; --reader-ink: #211a14; }
-body[data-tint="mint"]  { --reader-bg: #eef7f1; --reader-ink: #14211b; }
-body[data-tint="lilac"] { --reader-bg: #f3effa; --reader-ink: #191426; }
-body[data-tint="blue"]  { --reader-bg: #eaf1fa; --reader-ink: #101a28; }
-body[data-tint="slate"] { --reader-bg: #22262b; --reader-ink: #eceff3; --hl: rgba(247, 186, 92, 0.2); --hl-word: rgba(247, 186, 92, 0.34); --band: rgba(247, 186, 92, 0.1); --band-edge: rgba(247, 186, 92, 0.4); }
-body[data-tint="none"]  { --reader-bg: #ffffff; --reader-ink: #16140f; }
+/* Dusk and Slate are dark pages. The rest of the app goes dark with them, so a
+   dim reading view is never framed by bright panels. */
+body[data-ambient="dark"] {
+  color-scheme: dark;
+  --page: #141516;
+  --ink: #eceff3;
+  --ink-soft: #b0b4ba;
+  --line: #3a3f45;
+  --panel: #1c1e21;
+  --surface: #25282c;
+  --accent: #7ac3a9;
+  --accent-ink: #10231c;
+  --focus: #f0b356;
+}
+body[data-ambient="dark"] .swatch__chip,
+body[data-ambient="dark"] .field__input { border-color: rgba(255, 255, 255, 0.18); }
 
-/* High contrast keeps pure black or white ink, but never throws away the
-   reader's chosen tint — a control that appears to do nothing is a bug. */
-body[data-contrast="high"] {
-  --reader-ink: #000000 !important;
+/* ---------- high contrast ----------
+   Pure black or white ink on the chosen tint (the tint is kept: a control that
+   seems to do nothing is a bug). Highlights become shapes with full-strength
+   edges instead of washes of colour. */
+
+body[data-contrast="high"][data-tint] {
+  --reader-ink: #000000;
+  --dim-ink: color-mix(in srgb, #000000 70%, var(--reader-bg));
   --line: #6b6b6b;
-  --band: rgba(0, 0, 0, 0.07);
-  --band-edge: rgba(0, 0, 0, 0.55);
+  --mark-line: #000000;
+  --hl: #fff2a8;
+  --hl-word: #000000;
+  --band: transparent;
+  --band-edge: #000000;
 }
-body[data-contrast="high"][data-tint="slate"] { --reader-ink: #ffffff !important; }
-body[data-contrast="high"] .reader { border-width: 2px; }
-body[data-contrast="high"] .reader .sent.is-speaking {
-  background: #fff4bf;
-  box-shadow: none;
-  color: #000;
+body[data-contrast="high"][data-tint][data-ambient="dark"] {
+  --reader-ink: #ffffff;
+  --dim-ink: color-mix(in srgb, #ffffff 70%, var(--reader-bg));
+  --line: #8a8a8a;
+  --mark-line: #ffffff;
+  --hl: #3d3500;
+  --hl-word: #ffffff;
+  --band-edge: #ffffff;
 }
-body[data-contrast="high"] .reader .word.is-word { background: #ffd43b; }
-body[data-contrast="high"] .reader .chunk.is-chunk { background: transparent; }
+body[data-contrast="high"] .reader { border-width: 2px; border-color: var(--reader-ink); }
+body[data-contrast="high"] .ruler-band {
+  border-block: 2px solid var(--band-edge);
+  box-shadow: inset 6px 0 0 var(--band-edge);
+}
+body[data-contrast="high"] .reader .sent.is-speaking { color: var(--reader-ink); box-shadow: none; }
+/* the spoken word is inverted: page-coloured letters on an ink block */
+body[data-contrast="high"] .reader .word.is-word {
+  background: var(--reader-ink);
+  color: var(--reader-bg);
+  box-shadow: 0 0 0 0.1em var(--reader-ink);
+}
+body[data-contrast="high"] .reader .chunk.is-chunk { background: transparent; outline: 2px dashed var(--reader-ink); }
 
-.swatch__chip[data-tint-chip="cream"] { background: #fbf8f1; }
-.swatch__chip[data-tint-chip="peach"] { background: #fdf1e7; }
-.swatch__chip[data-tint-chip="mint"] { background: #eef7f1; }
-.swatch__chip[data-tint-chip="lilac"] { background: #f3effa; }
-.swatch__chip[data-tint-chip="blue"] { background: #eaf1fa; }
-.swatch__chip[data-tint-chip="slate"] { background: #22262b; }
-.swatch__chip[data-tint-chip="none"] { background: #ffffff; }
+/* ---------- colour-vision modes ----------
+   Each mode moves the highlights onto hues that stay apart for that kind of
+   colour vision, and adds a cue that needs no colour at all:
+   - the spoken sentence is underlined,
+   - the spoken word is drawn bolder (a text shadow, so nothing reflows) with a
+     heavy bar under it,
+   - the ruler band has dashed edges, so it never looks like the highlight. */
+
+body[data-cvd]:not([data-cvd="off"]) {
+  --mark-line: var(--cvd-sentence);
+  --band-style: dashed;
+}
+body[data-cvd]:not([data-cvd="off"]) .reader .word.is-word {
+  text-shadow: 0.035em 0 0 currentColor, -0.035em 0 0 currentColor;
+}
+body[data-cvd]:not([data-cvd="off"]) .sent.is-selected:not(.is-speaking) { text-decoration-style: wavy; }
+
+/* red-green (protan, deutan): blue sentence, orange word (Okabe-Ito) */
+body[data-cvd="redgreen"] {
+  --cvd-sentence: #0072b2;
+  --hl: color-mix(in srgb, #56b4e9 30%, transparent);
+  --hl-word: color-mix(in srgb, #e69f00 45%, transparent);
+  --mark-word: #b35f00;
+  --band-edge: #0072b2;
+  --band: color-mix(in srgb, #0072b2 10%, transparent);
+}
+/* blue-yellow (tritan): magenta sentence, teal word */
+body[data-cvd="blueyellow"] {
+  --cvd-sentence: #b0306f;
+  --hl: color-mix(in srgb, #cc79a7 30%, transparent);
+  --hl-word: color-mix(in srgb, #009e9e 35%, transparent);
+  --mark-word: #006b6b;
+  --band-edge: #b0306f;
+  --band: color-mix(in srgb, #b0306f 9%, transparent);
+}
+/* no colour (monochromacy, greyscale screens, printouts): lightness and shape only */
+body[data-cvd="mono"] {
+  --cvd-sentence: var(--reader-ink);
+  --hl: color-mix(in srgb, var(--reader-ink) 12%, transparent);
+  --hl-word: color-mix(in srgb, var(--reader-ink) 26%, transparent);
+  --mark-word: var(--reader-ink);
+  --band-edge: var(--reader-ink);
+  --band: color-mix(in srgb, var(--reader-ink) 7%, transparent);
+}
+/* on a dark page the coloured marks are lifted so they keep 3:1 */
+body[data-ambient="dark"][data-cvd="redgreen"] { --cvd-sentence: #56b4e9; --mark-word: #e69f00; --band-edge: #56b4e9; }
+body[data-ambient="dark"][data-cvd="blueyellow"] { --cvd-sentence: #e58ab8; --mark-word: #3cc7c7; --band-edge: #e58ab8; }
+/* high contrast wins over the colour modes' fills, keeps their shapes */
+body[data-contrast="high"][data-tint][data-cvd]:not([data-cvd="off"]) { --hl: #fff2a8; --hl-word: #000000; --band: transparent; }
+body[data-contrast="high"][data-tint][data-ambient="dark"]:not([data-cvd="off"]) { --hl: #3d3500; --hl-word: #ffffff; }
 
 /* ---------- dialog ---------- */
 
@@ -557,7 +741,7 @@ kbd {
   border: 1px solid var(--line);
   border-bottom-width: 2px;
   border-radius: 5px;
-  background: #ffffff;
+  background: var(--surface);
 }
 
 /* ---------- footer ---------- */
@@ -572,38 +756,37 @@ kbd {
 /* ---------- dark mode ---------- */
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  body {
     --page: #141516;
     --ink: #eceff3;
     --ink-soft: #b0b4ba;
     --line: #34383e;
     --panel: #1c1e21;
+    --surface: #24272b;
     --accent: #7ac3a9;
     --accent-ink: #10231c;
-    --hl: rgba(247, 186, 92, 0.18);
-    --hl-word: rgba(247, 186, 92, 0.32);
+    --focus: #f0b356;
   }
-  .field__input, .button, .control select, .mini select, .segmented__item span, .chip, kbd {
-    background: #24272b;
-    color: var(--ink);
-  }
-  .button--primary { background: var(--accent); color: var(--accent-ink); }
-  .swatch__chip { border-color: rgba(255, 255, 255, 0.18); }
-  body[data-tint="cream"]  { --reader-bg: #1f1d19; --reader-ink: #efe9dc; }
-  body[data-tint="peach"]  { --reader-bg: #241d18; --reader-ink: #f1e6dc; }
-  body[data-tint="mint"]   { --reader-bg: #17211c; --reader-ink: #e4efe8; }
-  body[data-tint="lilac"]  { --reader-bg: #1e1b24; --reader-ink: #e9e5f2; }
-  body[data-tint="blue"]   { --reader-bg: #161e29; --reader-ink: #e2e9f4; }
-  body[data-tint="none"]   { --reader-bg: #101113; --reader-ink: #eceff3; }
-  body[data-contrast="high"] {
-    --reader-ink: #ffffff !important;
+  .swatch__chip, .field__input { border-color: rgba(255, 255, 255, 0.18); }
+  /* the light tints turn into dark pages of the same hue */
+  body[data-tint="cream"], [data-tint-chip="cream"] { --reader-bg: #24201a; --reader-ink: #efe7d6; --reader-accent: #e2a54a; }
+  body[data-tint="peach"], [data-tint-chip="peach"] { --reader-bg: #2a1f19; --reader-ink: #f3e3d6; --reader-accent: #f08a62; }
+  body[data-tint="mint"], [data-tint-chip="mint"] { --reader-bg: #16241d; --reader-ink: #dcefe4; --reader-accent: #5fc49a; }
+  body[data-tint="lilac"], [data-tint-chip="lilac"] { --reader-bg: #221c2e; --reader-ink: #e9e1f6; --reader-accent: #b39af0; }
+  body[data-tint="blue"], [data-tint-chip="blue"] { --reader-bg: #15202f; --reader-ink: #dde8f6; --reader-accent: #7aa8ee; }
+  body[data-tint="none"], [data-tint-chip="none"] { --reader-bg: #111214; --reader-ink: #eceff3; --reader-accent: #7ac3a9; }
+  body[data-contrast="high"][data-tint] {
+    --reader-ink: #ffffff;
+    --dim-ink: color-mix(in srgb, #ffffff 70%, var(--reader-bg));
     --line: #8a8a8a;
-    --band: rgba(255, 255, 255, 0.1);
-    --band-edge: rgba(255, 255, 255, 0.6);
+    --mark-line: #ffffff;
+    --hl: #3d3500;
+    --hl-word: #ffffff;
+    --band-edge: #ffffff;
   }
-  body[data-contrast="high"] .reader .sent.is-speaking { background: #3a3300; color: #fff; }
-  body[data-contrast="high"] .reader .word.is-word { background: #6b5600; }
-  body[data-contrast="high"] .reader .chunk.is-chunk { background: transparent; }
+  body[data-contrast="high"][data-tint][data-cvd]:not([data-cvd="off"]) { --hl: #3d3500; --hl-word: #ffffff; }
+  body[data-cvd="redgreen"] { --cvd-sentence: #56b4e9; --mark-word: #e69f00; --band-edge: #56b4e9; }
+  body[data-cvd="blueyellow"] { --cvd-sentence: #e58ab8; --mark-word: #3cc7c7; --band-edge: #e58ab8; }
 }
 
 /* ---------- motion ---------- */

@@ -33,6 +33,8 @@ const AFTER_NUMBER = /^\s*(?:\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|d
 
 // Words that can end a sentence: "Class ends at 3 p.m. The bus leaves at 4."
 // They only end it when the next word starts with a capital letter.
+const HANGUL_LETTER = /[\uAC00-\uD7A3\u3131-\u318E]/;
+const TIME_ZONE_AFTER = /^\s*(?:KST|JST|UTC|GMT|[ECMP][SD]T|BST|CET|CEST|AEST|AEDT|HKT|SGT|IST)(?![A-Za-z])/;
 const END_ABBREVIATIONS = /(?:^|[\s(\[{"'\u201C\u2018])(?:etc|a\.m|p\.m)\.$/i;
 
 // Clause joints worth cutting at when a sentence is long.
@@ -52,7 +54,8 @@ export function normalize(raw) {
     .replace(/\r\n?/g, "\n")
     .replace(/[\u200B\u2060\uFEFF]/g, "")
     .replace(/\t/g, " ")
-    .replace(/\u00A0/g, " ")
+    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ")
+    .replace(/[\u2028\u2029\u000B\u000C\u0085]/g, "\n")
     .replace(/[ ]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n");
 }
@@ -67,18 +70,139 @@ function endsSentence(text) {
   );
 }
 
+// How wide a line is on screen, in "Latin letter" units: a Hangul syllable or
+// a CJK character takes about two. A Korean PDF line of 20 syllables is as wide
+// as an English line of 40 letters, so a plain character count would treat
+// every wrapped Korean line as a short heading.
+export function displayWidth(text) {
+  let width = 0;
+  for (const ch of String(text ?? "")) {
+    width += /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/.test(ch) ? 2 : 1;
+  }
+  return width;
+}
+
+// Page furniture that PDF copy-paste drags into the text. "- 3 -" and
+// "Page 3 of 10" are never content; a bare "3" or "3 / 10" only counts when it
+// sits inside a sentence that a page break cut in two.
+const PAGE_MARK = /^(?:[-–—]\s*\d{1,4}\s*[-–—]|(?:page|p\.|pg\.?)\s*\d{1,4}(?:\s*(?:of|\/)\s*\d{1,4})?|\d{1,4}\s*(?:쪽|페이지)(?:\s*\/\s*\d{1,4})?)$/i;
+const WEAK_PAGE_MARK = /^\d{1,4}(?:\s*\/\s*\d{1,4})?$/;
+
+// Hyphens that belong to the word, not to the line break: "self-\nesteem" is
+// "self-esteem", while "hyphen-\nated" is "hyphenated".
+const KEEP_HYPHEN = /(?:^|[^A-Za-z])(?:self|well|non|multi|cross|semi|half|long|short|full|world|state|first|second|third)-$/i;
+
+function hyphenBreak(prev, next) {
+  return /[A-Za-z][-­]$/.test(prev) && /^[a-z]/.test(next);
+}
+
+function joinHyphen(prev, next) {
+  // "self-" + "esteem" keeps its hyphen; "self-" + "ish" is a layout break of
+  // "selfish", so a short tail joins without one.
+  const tail = /^[a-z]+/.exec(next)[0];
+  if (KEEP_HYPHEN.test(prev) && tail.length >= 4) return prev + next;
+  return prev.replace(/[-­]+$/, "") + next; // read- + ing → reading
+}
+
 // A PDF hard-wrap leaves the line short of a full stop. Join it back onto the
-// next line when the break clearly belongs to the same sentence: the previous
-// line was long enough to have been wrapped, or it ended on a comma.
-function shouldJoinLines(previous, next) {
-  const prev = previous.trimEnd();
+// next line when the break clearly belongs to the same sentence: the line ended
+// on a comma or a hyphen, the next line carries on in lower case, or the line
+// was about as wide as the widest line around it (it was wrapped, it is not a
+// heading).
+function shouldJoinLines(prevLine, next, blockWidth, markerChecked = false) {
+  const prev = prevLine.trimEnd();
   if (!prev) return false;
   if (endsSentence(prev)) return false;
-  if (isListLine(next)) return false;
-  if (/[-\u00AD]$/.test(prev) && /^[a-z]/.test(next)) return true; // hyphenated break
-  if (/[,;\u3001\uFF0C]$/.test(prev)) return true;
-  if (prev.length >= 24) return true;
+  if (!markerChecked && isListLine(next)) return false;
+  if (hyphenBreak(prev, next)) return true;
+  if (/[,;、，]$/.test(prev)) return true;
+  const width = displayWidth(prev);
+  if (/^[a-z]/.test(next) && width >= 12) return true;
+  if (width >= 24 && width >= blockWidth * 0.55) return true;
   return false;
+}
+
+// "다. " at the start of a line is either the third item of a 가·나·다 list or
+// the last syllable of "아니다." pushed onto a new line by a hard wrap. It is
+// the wrap when the paragraph so far is not a lettered list, the line before
+// was a full, unfinished line, and it did not end on a colon.
+function koreanLetterContinues(paragraph, prevLine, line, blockWidth) {
+  if (!/^[가-힣][.)]\s/.test(line)) return false;
+  if (/^[(\[]?[가-힣][.)]\s/.test(paragraph)) return false;
+  const prev = prevLine.trimEnd();
+  if (!prev || endsSentence(prev) || /[:：]$/.test(prev)) return false;
+  const width = displayWidth(prev);
+  return width >= 24 && width >= blockWidth * 0.55;
+}
+
+function splitBlocks(text) {
+  const blocks = [];
+  let pageBreak = false; // the block before ended with a page footer
+  for (const block of text.split(/\n{2,}/)) {
+    const raw = block.split("\n").map((line) => line.trim()).filter(Boolean);
+    const lines = raw.filter((line) => !PAGE_MARK.test(line));
+    if (!lines.length) {
+      if (raw.length) pageBreak = true;
+      continue;
+    }
+    // A paragraph cut in two by a page footer ("- 2 -") is put back together
+    // when the line before the footer was a wrapped, unfinished one.
+    const prev = blocks[blocks.length - 1];
+    const footerBefore = pageBreak || PAGE_MARK.test(raw[0]);
+    pageBreak = PAGE_MARK.test(raw[raw.length - 1]);
+    if (footerBefore && prev) {
+      const wide = Math.max(...prev.map(displayWidth));
+      const last = prev[prev.length - 1];
+      if (!isListLine(last) && !isListLine(lines[0]) && shouldJoinLines(last, lines[0], wide)) {
+        prev.push(...lines);
+        continue;
+      }
+    }
+    blocks.push(lines);
+  }
+  return blocks;
+}
+
+// Some PDF viewers paste every visual line as its own paragraph ("line\n\nline
+// \n\nline"). When almost every block is one unfinished line, the blank lines
+// are line breaks, not paragraph breaks.
+function looksDoubleSpaced(blocks) {
+  if (blocks.length < 4) return false;
+  const single = blocks.filter((lines) => lines.length === 1);
+  if (single.length / blocks.length < 0.75) return false;
+  const open = single.filter((lines) => !endsSentence(lines[0]) && !isListLine(lines[0]));
+  return open.length / single.length >= 0.5;
+}
+
+// A bare page number between two halves of one sentence: drop it, and join the
+// halves when the line before it was a wrapped one.
+function dropPageNumbers(blocks) {
+  const out = [];
+  for (let b = 0; b < blocks.length; b += 1) {
+    const lines = [];
+    const block = blocks[b];
+    for (let i = 0; i < block.length; i += 1) {
+      const line = block[i];
+      const prev = lines.length ? lines[lines.length - 1] : out.length ? out[out.length - 1].at(-1) : "";
+      const hasNext = i + 1 < block.length || b + 1 < blocks.length;
+      if (WEAK_PAGE_MARK.test(line) && prev && hasNext && !endsSentence(prev) && !isListLine(prev)) {
+        // Only a page break can leave a number alone on its line mid-sentence.
+        if (block.length === 1 && out.length && b + 1 < blocks.length) {
+          const last = out[out.length - 1];
+          const following = blocks[b + 1];
+          const wide = Math.max(...last.map(displayWidth));
+          if (shouldJoinLines(last.at(-1), following[0], wide)) {
+            last.push(...following);
+            b += 1;
+          }
+        }
+        continue;
+      }
+      lines.push(line);
+    }
+    if (lines.length) out.push(lines);
+  }
+  return out;
 }
 
 /**
@@ -86,33 +210,36 @@ function shouldJoinLines(previous, next) {
  *
  * Keeps the text as it was typed — no rewriting, no summarising. The only
  * shape changes are: blank lines separate paragraphs, list markers start a
- * new paragraph, and hard-wrapped lines inside a paragraph are joined again.
+ * new paragraph, hard-wrapped lines inside a paragraph are joined again, and
+ * page numbers that a PDF left in the middle of a sentence are dropped.
  */
 export function toParagraphs(raw) {
   const text = normalize(raw);
   if (!text.trim()) return [];
 
-  const paragraphs = [];
-  for (const block of text.split(/\n{2,}/)) {
-    const lines = block
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean);
-    if (!lines.length) continue;
+  let blocks = dropPageNumbers(splitBlocks(text));
+  if (looksDoubleSpaced(blocks)) blocks = [blocks.flat()];
 
+  const paragraphs = [];
+  for (const lines of blocks) {
+    const blockWidth = Math.max(...lines.map(displayWidth));
     let current = "";
+    let lastLine = "";
     for (const line of lines) {
       if (!current) {
         current = line;
-      } else if (isListLine(line) || !shouldJoinLines(current, line)) {
+      } else if (
+        (isListLine(line) && !koreanLetterContinues(current, lastLine, line, blockWidth)) ||
+        !shouldJoinLines(lastLine, line, blockWidth, true)
+      ) {
         paragraphs.push(current);
         current = line;
-      } else if (/[-\u00AD]$/.test(current) && /^[a-z]/.test(line)) {
-        // "read-" + "ing" → "reading"
-        current = current.replace(/[-\u00AD]+$/, "") + line;
+      } else if (hyphenBreak(current, line)) {
+        current = joinHyphen(current, line);
       } else {
         current = `${current} ${line}`;
       }
+      lastLine = line;
     }
     if (current) paragraphs.push(current);
   }
@@ -138,7 +265,8 @@ function dotEndsSentence(piece, rest, atParagraphStart) {
     return false;
   }
   // A word that can end a sentence, but only before a capital letter.
-  if (END_ABBREVIATIONS.test(piece)) return /^\s*[A-Z]/.test(rest);
+  // "3 p.m. The bus" ends a sentence; "12:00 p.m. KST까지" and "5 p.m. (KST)" do not.
+  if (END_ABBREVIATIONS.test(piece)) return /^\s*[A-Z]/.test(rest) && !TIME_ZONE_AFTER.test(rest);
   if (isInitialism(piece, rest)) return false; // U.S. · Ph.D. · e.g. · the "p." of "p.m."
   // An abbreviation only when a number or a month follows it.
   if (NUMBER_ABBREVIATIONS.test(piece)) return !AFTER_NUMBER.test(rest);
@@ -166,11 +294,34 @@ function isInitialism(piece, rest) {
   return /^[A-Za-z]\./.test(rest.trimStart());
 }
 
+// Only the end of a candidate sentence decides whether its period is a full
+// stop ("Mr." · "U.S." · "3.14"), so the checks look at a short window. Testing
+// the whole text before every period was quadratic: a 140,000-character
+// paragraph full of "e.g." froze the page for about nine seconds.
+const WINDOW = 48;
+
+// Longest sentence the reader treats as one step (see splitLong).
+export const MAX_SENTENCE = 280;
+
+function tailOf(text, start, end) {
+  if (end - start <= WINDOW) return text.slice(start, end).trim();
+  const tail = text.slice(end - WINDOW, end);
+  // Drop the partial word at the front of the window, keep a leading space so
+  // "(?:^|\s)abbr\.$" still means "a word that starts here".
+  const space = tail.search(/\s/);
+  return space === -1 ? tail : tail.slice(space);
+}
+
 /**
  * Turn one paragraph into sentences (Korean and English aware).
+ *
+ * A "sentence" longer than `maxLength` characters (a PDF with no punctuation,
+ * a 600-character legal clause) is cut again at a clause mark or a space, so
+ * the voice, the ruler and previous/next always move in readable steps.
+ *
  * @returns {string[]}
  */
-export function toSentences(paragraph) {
+export function toSentences(paragraph, { maxLength = MAX_SENTENCE } = {}) {
   const text = String(paragraph ?? "")
     .replace(/\s+/g, " ")
     .trim();
@@ -190,9 +341,10 @@ export function toSentences(paragraph) {
     let end = i + 1;
     while (end < text.length && END_CHARS.includes(text[end])) end += 1;
 
-    if (ch === "." || ch === "\uFF0E") {
-      const piece = text.slice(start, end).trim();
-      if (piece && !dotEndsSentence(piece, text.slice(end), start === 0)) {
+    if (ch === "." || ch === "．") {
+      const piece = tailOf(text, start, end);
+      const rest = text.slice(end, end + WINDOW);
+      if (piece && !dotEndsSentence(piece, rest, start === 0 && end - start <= WINDOW)) {
         i = end;
         continue;
       }
@@ -202,8 +354,15 @@ export function toSentences(paragraph) {
     let stop = end;
     while (stop < text.length && CLOSERS.includes(text[stop])) stop += 1;
 
+    // A quoted question or exclamation that runs straight into Korean is part
+    // of the sentence around it: "Why study abroad?"라는 질문 · "정말?"이라고.
+    if (stop < text.length && HANGUL_LETTER.test(text[stop])) {
+      i = stop;
+      continue;
+    }
+
     const sentence = text.slice(start, stop).trim();
-    if (sentence) sentences.push(sentence);
+    if (sentence) pushSentence(sentences, sentence, maxLength);
 
     start = stop;
     while (start < text.length && text[start] === " ") start += 1;
@@ -211,8 +370,50 @@ export function toSentences(paragraph) {
   }
 
   const tail = text.slice(start).trim();
-  if (tail) sentences.push(tail);
+  if (tail) pushSentence(sentences, tail, maxLength);
   return sentences;
+}
+
+// A bare note in brackets after a sentence, "(5점)" or "(p. 12)", belongs to
+// that sentence rather than standing alone as one.
+const TRAILING_NOTE = /^[(\[（［][^()\[\]（）［］]{1,14}[)\]）］][.。]?$/;
+
+function pushSentence(list, sentence, maxLength) {
+  if (list.length && TRAILING_NOTE.test(sentence)) {
+    const last = list.pop();
+    list.push(...splitLong(`${last} ${sentence}`, maxLength));
+    return;
+  }
+  list.push(...splitLong(sentence, maxLength));
+}
+
+/**
+ * Cut an over-long sentence into parts at clause punctuation, or failing that
+ * at the last space before the limit. Only ever cuts at a space, so the parts
+ * joined with one space give back the sentence exactly. A run with no space at
+ * all (a long URL) is left whole rather than broken inside a word.
+ */
+export function splitLong(sentence, maxLength = MAX_SENTENCE) {
+  const limit = Math.max(40, Number(maxLength) || MAX_SENTENCE);
+  const parts = [];
+  let rest = sentence;
+  while (rest.length > limit) {
+    const floor = Math.floor(limit * 0.45);
+    let cut = -1;
+    for (let k = Math.min(limit, rest.length - 1); k > floor; k -= 1) {
+      if (rest[k] === " " && CLAUSE_PUNCT.includes(rest[k - 1])) {
+        cut = k;
+        break;
+      }
+    }
+    if (cut < 0) cut = rest.lastIndexOf(" ", limit);
+    if (cut <= floor) cut = rest.indexOf(" ", limit);
+    if (cut <= 0) break;
+    parts.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut).trimStart();
+  }
+  if (rest) parts.push(rest);
+  return parts;
 }
 
 /**
@@ -324,6 +525,44 @@ export function detectLang(text) {
 }
 
 /**
+ * Language runs inside one sentence: "The word 수행평가 means…" is English,
+ * Korean, English. Digits, spaces and punctuation belong to the run around
+ * them; a run boundary between two words falls after the space, so each run
+ * reads as whole words. Used for the `lang` attribute a screen reader needs and
+ * for speaking a Korean word inside an English sentence with a Korean voice.
+ *
+ * @returns {{start:number, end:number, lang:"ko"|"en"}[]}
+ */
+export function langRuns(text, fallback = "en") {
+  const value = String(text ?? "");
+  const runs = [];
+  let lastStrongEnd = 0; // end of the last Hangul/Latin character seen
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value[i];
+    const lang = HANGUL.test(ch) ? "ko" : LATIN.test(ch) ? "en" : null;
+    if (!lang) continue;
+    const current = runs[runs.length - 1];
+    if (!current) {
+      runs.push({ start: 0, end: i + 1, lang });
+    } else if (current.lang === lang) {
+      current.end = i + 1;
+    } else {
+      // Switch scripts. The neutral gap goes to the earlier run up to and
+      // including its last space, so "word 수행" splits as "word " | "수행".
+      const gap = value.slice(lastStrongEnd, i);
+      const space = gap.lastIndexOf(" ");
+      const boundary = space === -1 ? i : lastStrongEnd + space + 1;
+      current.end = boundary;
+      runs.push({ start: boundary, end: i + 1, lang });
+    }
+    lastStrongEnd = i + 1;
+  }
+  if (!runs.length) return value.length ? [{ start: 0, end: value.length, lang: fallback }] : [];
+  runs[runs.length - 1].end = value.length;
+  return runs;
+}
+
+/**
  * Full segmentation of a document.
  * @returns {{index:number, text:string, sentences:object[]}[]}
  */
@@ -346,6 +585,7 @@ export function segment(raw, { maxCharsPerChunk = 44 } = {}) {
         paragraph: p,
         text: sentence,
         lang,
+        runs: langRuns(sentence, lang),
         chunks: toChunks(sentence, limitFor(lang)),
       };
     });

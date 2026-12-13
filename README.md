@@ -29,23 +29,39 @@ and English in the same paragraph, an English-only reading aid is half a tool.
   expected to discover alone.
 - **Typographic control** — text size, letter spacing, word spacing, line height
   and line width, with a legible-by-default typeface.
-- **Colour overlay** — six tints (cream, peach, mint, lilac, blue, slate) plus
-  paper white, so the page is never pure white unless the reader wants it. High
-  contrast is one switch away.
+- **Colour overlay** — seven tints (cream, peach, mint, lilac, blue, and two dark
+  pages, dusk and slate) plus paper white, so the page is never pure white unless
+  the reader wants it. Each tint is a page, ink and accent colour checked by the
+  tests (ink 7:1 or better); on a dark tint the whole app goes dark with it. High
+  contrast is one switch away and turns highlights into outlines and inverted
+  words instead of washes of colour.
+- **Colour-vision safe highlights** — red-green, blue-yellow and no-colour modes
+  move the sentence and word highlights onto hues that stay apart, and also mark
+  them with shape: the spoken sentence is underlined, the spoken word is drawn
+  bolder with a bar under it, and the ruler band gets dashed edges.
 - **Sentence chunking** — text is split into sentences (Korean and English, with
   abbreviation and decimal guards) and each sentence into breath-sized chunks
   that follow clause punctuation. "Chunk lines" puts one breath on each line.
-- **Focus ruler** — everything but the current sentence dims, with a band that
-  follows the mouse, the arrow keys, or the voice.
+- **Focus ruler** — everything but the current sentence dims (by colour, still
+  3:1, not by fading), with a band and a solid edge bar that follow the mouse,
+  the arrow keys, or the voice.
 - **Read aloud** — the browser's own speech engine, one utterance per sentence,
   so the highlight, the ruler and the auto-scroll all follow what is being
   spoken. Korean and English sentences are read in their own language and voice
-  inside the same passage.
+  inside the same passage, and a Korean word inside an English sentence is
+  handed to the Korean voice. A missing voice, a blocked engine or an engine
+  that never starts is reported on screen, and Space then steps line by line.
 - **Bold first letters** — the first syllable (Hangul) or first one or two
   letters (English) of each word are bolded, at two strengths, for readers who
   have trouble starting a word.
-- **Yours, and offline** — settings persist locally, the app installs as an
-  offline PWA, text never leaves the device, and there is no account to make.
+- **Yours, and offline** — settings and (if the reader wants) the last text and
+  sentence persist locally, so a restart with no network opens where the reader
+  stopped; the app installs as an offline PWA, text never leaves the device, and
+  there is no account to make.
+- **Built for real input** — empty input keeps the page and says why; a 100,000+
+  character chapter shows its first screen at once and lays out the rest in the
+  background; text pasted out of a PDF loses its page numbers and hard line
+  breaks.
 
 Cost of all of the above: **0**. No paid API, no cloud service, no key.
 
@@ -64,11 +80,18 @@ index.html            app shell: input, reading controls, reading view, speech b
 css/app.css           design tokens, reading typography, tints, focus ruler, dark mode
 js/text.js            text → paragraphs → sentences → chunks (pure, tested)
 js/speech.js          Web Speech API controller: queue, highlight, voices (pure, tested)
-js/settings.js        reading preferences, profiles and stored-value repair (localStorage)
+js/settings.js        reading preferences, profiles, stored-value repair, kept text (localStorage)
+js/samples.js         sample and demo passages
 js/app.js             bootstrap: rendering, ruler, keyboard, read-aloud transport
-tests/text.test.mjs     34 tests for segmentation, incl. a 500-document randomised test
-tests/speech.test.mjs   20 tests for the speech controller
-tests/settings.test.mjs  4 tests for stored-value repair
+tests/text.test.mjs            34 tests for segmentation, incl. a 500-document randomised test
+tests/edge-cases.test.mjs      15 tests: empty input, 100k+ text, mixed Korean/English, PDF copy
+tests/speech.test.mjs          20 tests for the speech controller
+tests/speech-fallback.test.mjs 13 tests: no engine, missing voices, mixed-language sentences
+tests/settings.test.mjs         4 tests for stored-value repair
+tests/settings-v2.test.mjs      9 tests: colour-vision modes, profiles, kept text
+tests/contrast.test.mjs         9 tests: WCAG contrast of every tint, mode and highlight
+tests/samples.test.mjs          3 tests for the demo passages
+tests/offline.test.mjs          4 tests: everything the page loads is in the offline cache
 manifest.webmanifest  installable PWA metadata
 sw.js                 offline cache (app shell, network-first navigation)
 ```
@@ -77,7 +100,7 @@ There is no build step and no dependency. Run it with any static server:
 
 ```bash
 python3 -m http.server 8080   # then open http://localhost:8080
-npm test                      # 58 tests, Node 20 or newer, no packages
+npm test                      # 111 tests, Node 20 or newer, no packages
 ```
 
 ### Text engine
@@ -86,13 +109,18 @@ npm test                      # 58 tests, Node 20 or newer, no packages
 
 - **Paragraphs** — blank lines split; list markers (`1.`, `가.`, `•`, `①`) start
   a paragraph; hard-wrapped PDF lines are joined back together, including
-  hyphenated breaks (`hyphen-` + `ated` → `hyphenated`).
+  hyphenated breaks (`hyphen-` + `ated` → `hyphenated`, while `self-` +
+  `esteem` keeps its hyphen); page numbers and footers (`- 2 -`, `Page 3 of
+  10`, `3쪽`) are dropped and the paragraph they cut in two is mended; a
+  double-spaced copy (a blank line after every line) is read as prose.
 - **Sentences** — punctuation runs, closing quotes and brackets stay attached;
   initialisms keep their inner dots (`U.S.`, `Ph.D.`, `J.K.`); `Mr.`, `Dr.`,
   `e.g.` and decimal points do not end a sentence; `No. 5` and `Sat. Dec. 12`
   stay whole while "She said no." still ends; `p.m.` ends a sentence before a
   capital letter but not before a lower-case word; a numbering marker at the
-  start of a paragraph is not a sentence either.
+  start of a paragraph is not a sentence either; `12:00 p.m. KST까지` and
+  `"Why?"라는 질문` stay one sentence; a sentence with no punctuation at all is
+  cut at clause punctuation or spaces once it passes 280 characters.
 - **Chunks** — cut after clause punctuation and before coordinating conjunctions,
   then at word boundaries near the target length, with a shorter target for
   Korean (a Hangul syllable is about twice as wide as a Latin letter). Chunks are
